@@ -45,7 +45,7 @@ const { POST } = require('@/app/api/playground/run/route')
 const { EVALUATION_PROVIDERS } = require('@/lib/prompt-evaluation')
 const providerOptions = require('@/components/playground/providerOptions.json')
 
-describe('Playground UberLLM provider', () => {
+describe('Playground MartLLM provider', () => {
   let mockCreate
 
   beforeEach(() => {
@@ -64,7 +64,7 @@ describe('Playground UberLLM provider', () => {
     }))
   })
 
-  it('应该使用 UberLLM 默认地址且不附加其他服务商的 headers', async () => {
+  it('应该使用 MartLLM 默认地址且不附加其他服务商的 headers', async () => {
     const request = new Request('http://localhost/api/playground/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -73,7 +73,7 @@ describe('Playground UberLLM provider', () => {
         stream: false,
         settings: {
           apiKey: 'ull-test',
-          provider: 'uberllm',
+          provider: 'martllm',
           model: 'deepseek/deepseek-v4.1-flash',
         },
       }),
@@ -86,7 +86,7 @@ describe('Playground UberLLM provider', () => {
     expect(data.output).toBe('ok')
     expect(OpenAI).toHaveBeenCalledWith({
       apiKey: 'ull-test',
-      baseURL: 'https://api.uberllm.dev/v1',
+      baseURL: 'https://api.martllm.com/v1',
     })
   })
 
@@ -98,7 +98,7 @@ describe('Playground UberLLM provider', () => {
         prompt: 'Hello',
         stream: false,
         settings: {
-          provider: 'uberllm',
+          provider: 'martllm',
           model: 'deepseek/deepseek-v4.1-flash',
         },
       }),
@@ -108,15 +108,15 @@ describe('Playground UberLLM provider', () => {
     const data = await response.json()
 
     expect(response.status).toBe(400)
-    expect(data.error).toBe('UberLLM requires your own API key.')
+    expect(data.error).toBe('MartLLM requires your own API key.')
     expect(OpenAI).not.toHaveBeenCalled()
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('应该出现在 Playground 服务商列表和评测服务商中', () => {
-    const option = providerOptions.find((item) => item.value === 'uberllm')
-    expect(option.baseURL).toBe('https://api.uberllm.dev/v1')
+    const option = providerOptions.find((item) => item.value === 'martllm')
+    expect(option.baseURL).toBe('https://api.martllm.com/v1')
     expect(option.models[0].value).toBe('deepseek/deepseek-v4.1-flash')
-    expect(EVALUATION_PROVIDERS).toContain('uberllm')
+    expect(EVALUATION_PROVIDERS).toContain('martllm')
   })
 })
