@@ -294,6 +294,24 @@
     ]
   },
   {
+    "value": "martllm",
+    "label": "MartLLM",
+    "description": "MartLLM OpenAI-compatible gateway: one key for many vendors' chat models, prepaid credit (https://martllm.com).",
+    "baseURL": "https://api.martllm.com/v1",
+    "endpoints": [
+      {
+        "value": "martllm",
+        "label": "MartLLM",
+        "url": "https://api.martllm.com/v1"
+      }
+    ],
+    "models": [
+      { "value": "deepseek/deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash" },
+      { "value": "anthropic/claude-sonnet-4.6", "label": "Claude Sonnet 4.6" },
+      { "value": "google/gemini-2.5-flash", "label": "Gemini 2.5 Flash" }
+    ]
+  },
+  {
     "value": "custom",
     "label": "Custom Provider",
     "description": "Use any OpenAI-compatible API by configuring the endpoint and key manually.",
