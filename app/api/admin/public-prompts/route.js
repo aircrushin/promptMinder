@@ -5,6 +5,7 @@ import { publicPrompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { requireAdmin } from '@/lib/admin-auth.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
 
 export async function GET(request) {
   try {
@@ -75,6 +76,7 @@ export async function POST(request) {
       createdBy: adminEmail,
     }).returning()
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
     return NextResponse.json(toSnakeCase(result[0]), { status: 201 })
   } catch (error) {
     return handleApiError(error, 'Unable to create public prompt')

@@ -5,8 +5,9 @@ import { resolveTeamContext } from '@/lib/team-request.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
 import { ApiError } from '@/lib/api-error.js'
 import { eq, asc, and, inArray, or, ilike, isNull } from 'drizzle-orm'
-import { tags, publicTags, prompts } from '@/drizzle/schema/index.js'
+import { tags, prompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
+import { listPublicTagsCached } from '@/lib/public-catalog.js'
 
 function assertTagName(name) {
   if (typeof name !== 'string' || !name.trim()) {
@@ -206,18 +207,16 @@ export async function GET(request) {
         .orderBy(asc(tags.name))
     }
 
-    // 获取公共标签
+    // 获取公共标签（复用服务端缓存，避免每次拉取用户标签都直连查询 public_tags）
     if (includePublic) {
-      publicRows = await db.select().from(publicTags)
-        .where(eq(publicTags.isActive, true))
-        .orderBy(asc(publicTags.sortOrder), asc(publicTags.name))
+      publicRows = await listPublicTagsCached({ activeOnly: true })
     }
 
     // 返回结构化的响应
     return NextResponse.json({
       team: teamRows.map(toSnakeCase),
       personal: personalRows.map(toSnakeCase),
-      public: publicRows.map(toSnakeCase),
+      public: publicRows,
     })
   } catch (error) {
     return handleApiError(error, 'Unable to fetch tags', 'TAG_FETCH_FAILED')

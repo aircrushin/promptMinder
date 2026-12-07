@@ -65,6 +65,14 @@ export const prompts = pgTable(
     index('idx_prompts_lineage_id').on(table.lineageId),
     index('idx_prompts_created_by').on(table.createdBy),
     index('idx_prompts_project_id').on(table.projectId),
+    index('idx_prompts_user_id_created_at').on(table.userId, table.createdAt.desc()),
+    index('idx_prompts_team_id_created_at').on(table.teamId, table.createdAt.desc()),
+    index('idx_prompts_public_updated_at')
+      .on(table.updatedAt.desc())
+      .where(sql`${table.isPublic} = true`),
+    index('idx_prompts_lineage_public_created_at')
+      .on(table.lineageId, table.createdAt.desc())
+      .where(sql`${table.isPublic} = true`),
   ]
 )
 

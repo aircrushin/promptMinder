@@ -5,6 +5,7 @@ import { promptContributions, publicPrompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { requireAdmin } from '@/lib/admin-auth.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
 
 export async function GET(request, { params }) {
   try {
@@ -70,6 +71,11 @@ export async function PATCH(request, { params }) {
     const result = await db.update(promptContributions).set(updateData)
       .where(eq(promptContributions.id, id)).returning()
 
+    if (publishedPromptId) {
+      safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
+    }
+    safeRevalidateTag(CACHE_TAGS.CONTRIBUTION_STATS)
+
     return NextResponse.json({
       message: 'Contribution updated successfully',
       contribution: toSnakeCase(result[0]),
@@ -94,6 +100,7 @@ export async function DELETE(request, { params }) {
     }
 
     await db.delete(promptContributions).where(eq(promptContributions.id, id))
+    safeRevalidateTag(CACHE_TAGS.CONTRIBUTION_STATS)
 
     return NextResponse.json({ message: 'Contribution deleted successfully' })
   } catch (error) {

@@ -6,6 +6,7 @@ import { toSnakeCase } from '@/lib/case-utils.js'
 import { requireUserId } from '@/lib/auth.js'
 import { requireAdmin } from '@/lib/admin-auth.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
 
 export async function POST(request) {
   try {
@@ -34,6 +35,7 @@ export async function POST(request) {
     }).returning()
 
     const newContribution = toSnakeCase(result[0])
+    safeRevalidateTag(CACHE_TAGS.CONTRIBUTION_STATS)
 
     return NextResponse.json({
       message: 'Contribution submitted successfully',

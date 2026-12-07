@@ -7,6 +7,7 @@ import { POST as READ_ALL } from '@/app/api/notifications/read-all/route'
 import { requireUserId } from '@/lib/auth.js'
 import { db } from '@/lib/db.js'
 import {
+  getUnreadNotificationCount,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -21,6 +22,7 @@ jest.mock('@/lib/db.js', () => ({
 }))
 
 jest.mock('@/lib/prompt-workflow.js', () => ({
+  getUnreadNotificationCount: jest.fn(),
   listNotifications: jest.fn(),
   markAllNotificationsRead: jest.fn(),
   markNotificationRead: jest.fn(),
@@ -53,6 +55,20 @@ describe('/api/notifications', () => {
     })
     expect(data.unread_count).toBe(1)
     expect(data.notifications).toHaveLength(1)
+  })
+
+  it('count_only=true 应该仅查询未读数', async () => {
+    getUnreadNotificationCount.mockResolvedValue(4)
+
+    const response = await GET(
+      new NextRequest('http://localhost/api/notifications?count_only=true')
+    )
+    const data = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(getUnreadNotificationCount).toHaveBeenCalledWith(db, { userId: 'user-1' })
+    expect(listNotifications).not.toHaveBeenCalled()
+    expect(data).toEqual({ unread_count: 4 })
   })
 
   it('应该标记单条通知已读', async () => {

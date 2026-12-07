@@ -32,6 +32,12 @@ export const publicPrompts = pgTable(
     index('idx_public_prompts_category').on(table.category),
     index('idx_public_prompts_language').on(table.language),
     index('idx_public_prompts_created_at').on(table.createdAt.desc()),
+    index('idx_public_prompts_lang_cat_created_at').on(
+      table.language,
+      table.category,
+      table.createdAt.desc()
+    ),
+    index('idx_public_prompts_lang_likes').on(table.language, table.likes.desc()),
   ]
 )
 

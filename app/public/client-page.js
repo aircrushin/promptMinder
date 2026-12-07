@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useAuth } from '@clerk/nextjs';
 import { PromptCard } from '@/components/prompt/PromptCard';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Input } from '@/components/ui/input';
@@ -17,6 +18,7 @@ import { generatePromptListSchema, generateBreadcrumbSchema, generateSchemaGraph
 
 export default function PublicPromptsClient() {
     const { language, t } = useLanguage();
+    const { isSignedIn } = useAuth();
     const { toast } = useToast();
     const [prompts, setPrompts] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -81,26 +83,30 @@ export default function PublicPromptsClient() {
     }, [language]);
     
     useEffect(() => {
+        let cancelled = false;
         const fetchPrompts = async () => {
             try {
                 setLoading(true);
                 setError(null);
-                
+
                 const params = new URLSearchParams({
                     lang: language,
                     page: currentPage.toString(),
                     pageSize: pageSize.toString(),
                     sortBy: sortBy,
-                    sortOrder: 'desc'
+                    sortOrder: 'desc',
+                    includeUserLikes: 'false',
                 });
                 const shouldLoadCategories = !categoriesLoadedRef.current;
                 params.set('includeCategories', String(shouldLoadCategories));
                 if (selectedCategory) {
                     params.set('category', selectedCategory);
                 }
-                
+
                 const data = await apiClient.request(`/api/prompts/public?${params.toString()}`);
-                setPrompts(data.prompts || []);
+                if (cancelled) return;
+                const nextPrompts = data.prompts || [];
+                setPrompts(nextPrompts);
                 if (shouldLoadCategories && Array.isArray(data.categories)) {
                     setCategories(data.categories);
                     categoriesLoadedRef.current = true;
@@ -113,19 +119,57 @@ export default function PublicPromptsClient() {
                     hasNextPage: false,
                     hasPreviousPage: false
                 });
-                
+
                 // 滚动到顶部
                 scrollToTop();
             } catch (err) {
+                if (cancelled) return;
                 console.error('Error fetching prompts:', err);
                 setError(err.message);
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
-        
+
         fetchPrompts();
+        return () => {
+            cancelled = true;
+        };
     }, [language, currentPage, pageSize, selectedCategory, sortBy]); // 当语言、页码、分类或排序改变时重新获取数据
+
+    // 仅登录用户额外查询当前页的点赞状态，确保公共列表完全命中 CDN 与服务端缓存
+    const promptIdsKey = useMemo(() => prompts.map((p) => p.id).join(','), [prompts]);
+    useEffect(() => {
+        if (!isSignedIn || !promptIdsKey) return;
+        let cancelled = false;
+
+        const fetchLikedIds = async () => {
+            try {
+                const res = await apiClient.request(`/api/prompts/like?promptIds=${encodeURIComponent(promptIdsKey)}`);
+                if (cancelled) return;
+                const likedSet = new Set(Array.isArray(res?.likedIds) ? res.likedIds : []);
+                setPrompts((prev) => {
+                    let changed = false;
+                    const updated = prev.map((item) => {
+                        const nextLiked = likedSet.has(item.id);
+                        if (Boolean(item.userLiked) !== nextLiked) {
+                            changed = true;
+                            return { ...item, userLiked: nextLiked };
+                        }
+                        return item;
+                    });
+                    return changed ? updated : prev;
+                });
+            } catch (err) {
+                console.error('Error fetching user likes:', err);
+            }
+        };
+
+        fetchLikedIds();
+        return () => {
+            cancelled = true;
+        };
+    }, [isSignedIn, promptIdsKey]);
     
     // 切换分类时重置页码
     const handleCategoryChange = (category) => {

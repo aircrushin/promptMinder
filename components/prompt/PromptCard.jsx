@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useState, useEffect, memo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -68,6 +68,14 @@ function PromptCardComponent({ prompt }) {
   const [isImporting, setIsImporting] = useState(false);
   const [likes, setLikes] = useState(prompt.likes || 0);
   const [hasLiked, setHasLiked] = useState(prompt.userLiked || false);
+
+  useEffect(() => {
+    setLikes(prompt.likes || 0);
+  }, [prompt.likes]);
+
+  useEffect(() => {
+    setHasLiked(Boolean(prompt.userLiked));
+  }, [prompt.userLiked]);
 
   // Handle case where translations are not loaded yet
   if (!t || !t.publicPage) return null;

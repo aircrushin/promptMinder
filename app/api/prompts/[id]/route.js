@@ -13,6 +13,7 @@ import {
   createPromptDirect,
   isTeamApprovalEnabled,
 } from '@/lib/prompt-workflow.js'
+import { CACHE_TAGS, safeRevalidateTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
 async function getPromptId(paramsPromise) {
   const { id } = await paramsPromise
@@ -139,6 +140,10 @@ export async function POST(request, { params }) {
     }
 
     await db.update(prompts).set(updateData).where(and(...updateConditions))
+    if (prompt.is_public || updateData.isPublic !== undefined) {
+      safeRevalidateTag(sharedPromptTag(id))
+      safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
+    }
 
     return NextResponse.json({ message: 'Prompt updated successfully' })
   } catch (error) {
@@ -182,6 +187,8 @@ export async function DELETE(request, { params }) {
     }
 
     await db.delete(prompts).where(and(...deleteConditions))
+    safeRevalidateTag(sharedPromptTag(id))
+    safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
 
     return NextResponse.json({ message: 'Prompt deleted successfully' })
   } catch (error) {

@@ -1,7 +1,4 @@
-import { db } from '@/lib/db.js'
-import { eq, and, desc } from 'drizzle-orm'
-import { prompts } from '@/drizzle/schema/index.js'
-import { toSnakeCase } from '@/lib/case-utils.js'
+import { getSharedPrompt } from '@/lib/shared-prompt.js'
 import SharePromptDetailClient from './SharePromptDetailClient';
 import { notFound } from 'next/navigation';
 import {
@@ -12,27 +9,21 @@ import {
   generateGEOKeywords,
 } from '@/lib/geo-utils';
 
+export const revalidate = 3600;
+
+export function generateStaticParams() {
+  return [];
+}
+
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://prompt-minder.com';
 
 async function getPrompt(id) {
-  const rows = await db.select().from(prompts)
-    .where(and(eq(prompts.id, id), eq(prompts.isPublic, true)))
-    .limit(1)
-
-  if (!rows[0]) {
+  const rawPrompt = await getSharedPrompt(id);
+  if (!rawPrompt) {
     return null;
   }
 
-  const prompt = toSnakeCase(rows[0])
-
-  // Fetch versions
-  const versionRows = await db
-    .select({ id: prompts.id, version: prompts.version, createdAt: prompts.createdAt })
-    .from(prompts)
-    .where(and(eq(prompts.lineageId, rows[0].lineageId), eq(prompts.isPublic, true)))
-    .orderBy(desc(prompts.createdAt))
-
-  prompt.versions = versionRows.map(toSnakeCase)
+  const prompt = { ...rawPrompt };
 
   // Normalize tags to array
   if (prompt.tags && typeof prompt.tags === 'string') {

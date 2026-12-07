@@ -7,6 +7,7 @@ import { eq, and } from 'drizzle-orm'
 import { prompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { buildPromptAccessScope } from '@/lib/prompt-workflow.js'
+import { CACHE_TAGS, safeRevalidateTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
 export async function POST(request, { params }) {
   try {
@@ -54,6 +55,8 @@ export async function POST(request, { params }) {
     }
 
     await db.update(prompts).set({ isPublic: true, updatedAt: new Date() }).where(and(...updateConditions))
+    safeRevalidateTag(sharedPromptTag(promptId))
+    safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
 
     return NextResponse.json({ message: 'Prompt shared successfully' })
   } catch (error) {

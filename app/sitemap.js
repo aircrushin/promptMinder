@@ -1,5 +1,5 @@
-import { desc } from 'drizzle-orm';
-import { publicPrompts } from '@/drizzle/schema/index.js';
+import { desc, eq } from 'drizzle-orm';
+import { prompts } from '@/drizzle/schema/index.js';
 import { db } from '@/lib/db.js';
 import { PREMIUM_COLLECTION } from '@/lib/premium-skills-data.js';
 
@@ -33,7 +33,7 @@ export default async function sitemap() {
     {
       url: `${BASE_URL}/public`,
       lastModified: now,
-      changeFrequency: 'hourly', // 内容经常更新
+      changeFrequency: 'daily',
       priority: 0.9,
     },
     {
@@ -107,21 +107,22 @@ export default async function sitemap() {
     },
   ];
 
-  // 动态路由 - 公开提示词
+  // 动态路由 - 已公开分享的提示词（与 /share/[id] 数据源保持一致，避免 404 穿透打库）
   const dynamicRoutes = [];
-  
+
   try {
-    const prompts = await db
+    const sharedPrompts = await db
       .select({
-        id: publicPrompts.id,
-        createdAt: publicPrompts.createdAt,
-        updatedAt: publicPrompts.updatedAt,
+        id: prompts.id,
+        createdAt: prompts.createdAt,
+        updatedAt: prompts.updatedAt,
       })
-      .from(publicPrompts)
-      .orderBy(desc(publicPrompts.updatedAt))
+      .from(prompts)
+      .where(eq(prompts.isPublic, true))
+      .orderBy(desc(prompts.updatedAt))
       .limit(500);
 
-    for (const prompt of prompts) {
+    for (const prompt of sharedPrompts) {
       const updatedDate = prompt.updatedAt || prompt.createdAt;
       const daysSinceUpdate = Math.floor((Date.now() - updatedDate.getTime()) / (1000 * 60 * 60 * 24));
 
@@ -149,4 +150,4 @@ export default async function sitemap() {
  * Sitemap 配置
  * 支持多语言sitemap索引
  */
-export const revalidate = 3600; // 1小时重新验证
+export const revalidate = 86400; // 24小时重新验证，减少定时唤醒数据库
