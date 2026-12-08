@@ -3,11 +3,14 @@ import { requireUserId } from '@/lib/auth.js'
 import { db } from '@/lib/db.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
 import { resolveTeamContext } from '@/lib/team-request.js'
-import { clerkClient } from '@clerk/nextjs/server'
-import { eq, and, desc, inArray, count as countFn } from 'drizzle-orm'
+import { getClerkUsersMap } from '@/lib/clerk-users.js'
+import { eq, and, desc, count as countFn, getTableColumns, isNotNull } from 'drizzle-orm'
 import { favorites, prompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { buildPromptAccessScope } from '@/lib/prompt-workflow.js'
+
+const promptSummaryColumns = { ...getTableColumns(prompts), hasSkillPackage: isNotNull(prompts.skillPackage) }
+delete promptSummaryColumns.skillPackage
 
 export async function GET(request) {
   try {
@@ -28,9 +31,9 @@ export async function GET(request) {
 
     const teamCondition = buildPromptAccessScope({ teamId, userId })
 
-    // Join favorites with prompts to filter by team and count correctly
-    const [favRows, countResult] = await Promise.all([
-      db.select({ promptId: favorites.promptId })
+    // Select summary columns directly in the join to avoid a second prompts round-trip
+    const [promptRows, countResult] = await Promise.all([
+      db.select(promptSummaryColumns)
         .from(favorites)
         .innerJoin(prompts, eq(favorites.promptId, prompts.id))
         .where(and(eq(favorites.userId, userId), teamCondition))
@@ -45,53 +48,37 @@ export async function GET(request) {
 
     const total = countResult[0]?.value || 0
 
-    if (!favRows.length) {
+    if (!promptRows.length) {
       return NextResponse.json({
         prompts: [],
         pagination: { page, limit, total: 0, totalPages: 0 }
       })
     }
 
-    const promptIds = favRows.map(f => f.promptId)
-
-    const promptRows = await db.select().from(prompts).where(inArray(prompts.id, promptIds))
-
-    const promptMap = new Map(promptRows.map(p => [p.id, toSnakeCase(p)]))
-    let orderedPrompts = promptIds.map(id => promptMap.get(id)).filter(Boolean)
+    let orderedPrompts = promptRows.map(toSnakeCase)
 
     if (orderedPrompts.length > 0) {
       const userIds = Array.from(new Set(orderedPrompts.map(p => p.created_by).filter(Boolean)))
 
       if (userIds.length > 0) {
-        try {
-          let clerk
-          if (typeof clerkClient === 'function') {
-            clerk = await clerkClient()
-          } else {
-            clerk = clerkClient
+        const userMap = await getClerkUsersMap(userIds)
+        orderedPrompts = orderedPrompts.map(prompt => {
+          const profile = userMap.get(prompt.created_by)
+          return {
+            ...prompt,
+            creator: profile
+              ? {
+                  id: profile.id,
+                  fullName: profile.fullName,
+                  firstName: profile.firstName,
+                  lastName: profile.lastName,
+                  username: profile.username,
+                  imageUrl: profile.imageUrl,
+                  email: profile.email,
+                }
+              : null,
           }
-
-          if (clerk?.users) {
-            const users = await clerk.users.getUserList({ userId: userIds, limit: userIds.length })
-            const userMap = new Map()
-            const userList = Array.isArray(users?.data) ? users.data : (Array.isArray(users) ? users : [])
-
-            userList.forEach(user => {
-              const email = user.emailAddresses?.find(e => e.id === user.primaryEmailAddressId)?.emailAddress
-                || user.emailAddresses?.[0]?.emailAddress
-              userMap.set(user.id, {
-                id: user.id, fullName: user.fullName, firstName: user.firstName,
-                lastName: user.lastName, username: user.username, imageUrl: user.imageUrl, email
-              })
-            })
-
-            orderedPrompts = orderedPrompts.map(prompt => ({
-              ...prompt, creator: userMap.get(prompt.created_by) || null
-            }))
-          }
-        } catch (error) {
-          console.warn('Failed to fetch creator details:', error)
-        }
+        })
       }
     }
 
@@ -113,14 +100,16 @@ export async function POST(request) {
       return NextResponse.json({ error: 'promptId is required' }, { status: 400 })
     }
 
-    const promptRows = await db.select({ id: prompts.id }).from(prompts).where(eq(prompts.id, promptId)).limit(1)
+    const [promptRows, existingRows] = await Promise.all([
+      db.select({ id: prompts.id }).from(prompts).where(eq(prompts.id, promptId)).limit(1),
+      db.select({ id: favorites.id }).from(favorites)
+        .where(and(eq(favorites.userId, userId), eq(favorites.promptId, promptId)))
+        .limit(1),
+    ])
+
     if (!promptRows[0]) {
       return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
     }
-
-    const existingRows = await db.select({ id: favorites.id }).from(favorites)
-      .where(and(eq(favorites.userId, userId), eq(favorites.promptId, promptId)))
-      .limit(1)
 
     if (existingRows[0]) {
       return NextResponse.json({ favorited: true, message: 'Already favorited' })

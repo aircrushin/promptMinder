@@ -184,10 +184,10 @@ function PromptCardComponent({ prompt }) {
             <CardTitle className="min-w-0 flex-1 break-words text-lg font-semibold text-card-foreground leading-tight">
               {prompt.title || prompt.role}
             </CardTitle>
+            <TooltipProvider delayDuration={300}>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
              
               <div className="flex items-center gap-0.5">
-              <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -211,13 +211,10 @@ function PromptCardComponent({ prompt }) {
                     <p className="font-medium">{hasLiked ? '已点赞' : '点赞'}</p>
                   </TooltipContent>
                 </Tooltip>
-              </TooltipProvider>
-                {/* <Heart className={`h-3.5 w-3.5 ${hasLiked ? 'fill-red-500 text-red-500' : 'text-gray-400'}`} /> */}
                 <span className="text-xs text-muted-foreground">
                   {likes}
                 </span>
               </div>
-              <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -238,8 +235,6 @@ function PromptCardComponent({ prompt }) {
                     <p className="font-medium">{t.publicPage.importTooltip}</p>
                   </TooltipContent>
                 </Tooltip>
-              </TooltipProvider>
-              <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -267,8 +262,8 @@ function PromptCardComponent({ prompt }) {
                     <p className="font-medium">{copied ? t.publicPage.copiedTooltip : t.publicPage.copyTooltip}</p>
                   </TooltipContent>
                 </Tooltip>
-              </TooltipProvider>
             </div>
+            </TooltipProvider>
           </div>
           
           {/* Category badge */}

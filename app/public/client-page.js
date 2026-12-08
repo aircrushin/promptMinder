@@ -61,7 +61,7 @@ export default function PublicPromptsClient() {
             setShowBackToTop(scrollTop > 300); // 滚动超过300px时显示按钮
         };
 
-        window.addEventListener('scroll', handleScroll);
+        window.addEventListener('scroll', handleScroll, { passive: true });
         
         // 确保页面默认在顶部
         window.scrollTo(0, 0);
@@ -689,7 +689,7 @@ export default function PublicPromptsClient() {
                         <div className="masonry-container columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-6">
                             {filteredPrompts.map((p, i) => (
                                 <div
-                                    key={`${language}-${searchQuery}-${i}`} // 添加语言和搜索前缀确保key唯一性
+                                    key={p.id || `${language}-${i}`}
                                     className="masonry-item animate-fade-in-up"
                                     style={{
                                         animationDelay: `${Math.min(i * 50, 1000)}ms`
