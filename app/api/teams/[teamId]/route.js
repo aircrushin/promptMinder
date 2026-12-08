@@ -3,8 +3,8 @@ import { db } from '@/lib/db.js'
 import { TeamService } from '@/lib/team-service.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
 import { requireUserId } from '@/lib/auth.js'
-import { clerkClient } from '@clerk/nextjs/server'
-import { eq, and, inArray, asc } from 'drizzle-orm'
+import { getClerkUsersMap } from '@/lib/clerk-users.js'
+import { eq, asc } from 'drizzle-orm'
 import { teamMembers } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 
@@ -24,21 +24,22 @@ export async function GET(_request, { params }) {
 
     await teamService.requireMembership(teamId, userId)
 
-    const team = await teamService.getTeam(teamId)
-
-    const memberRows = await db.select({
-      userId: teamMembers.userId,
-      email: teamMembers.email,
-      role: teamMembers.role,
-      status: teamMembers.status,
-      invitedAt: teamMembers.invitedAt,
-      joinedAt: teamMembers.joinedAt,
-      leftAt: teamMembers.leftAt,
-      createdAt: teamMembers.createdAt,
-      updatedAt: teamMembers.updatedAt,
-    }).from(teamMembers)
-      .where(eq(teamMembers.teamId, teamId))
-      .orderBy(asc(teamMembers.createdAt))
+    const [team, memberRows] = await Promise.all([
+      teamService.getTeam(teamId),
+      db.select({
+        userId: teamMembers.userId,
+        email: teamMembers.email,
+        role: teamMembers.role,
+        status: teamMembers.status,
+        invitedAt: teamMembers.invitedAt,
+        joinedAt: teamMembers.joinedAt,
+        leftAt: teamMembers.leftAt,
+        createdAt: teamMembers.createdAt,
+        updatedAt: teamMembers.updatedAt,
+      }).from(teamMembers)
+        .where(eq(teamMembers.teamId, teamId))
+        .orderBy(asc(teamMembers.createdAt)),
+    ])
 
     const members = memberRows.map(toSnakeCase)
 
@@ -47,67 +48,9 @@ export async function GET(_request, { params }) {
       team.owner_id,
     ].filter(Boolean)))
 
-    const profileMap = new Map()
-
-    if (uniqueUserIds.length > 0) {
-      let clerk
-      try {
-        if (typeof clerkClient === 'function') {
-          clerk = await clerkClient()
-        } else {
-          clerk = clerkClient
-        }
-      } catch (clerkError) {
-        console.warn(`[teams/${teamId}] Failed to initialize Clerk client, falling back to basic info`, clerkError)
-      }
-
-      if (!clerk?.users) {
-        uniqueUserIds.forEach((id) => {
-          profileMap.set(id, { displayName: id, email: null })
-        })
-      } else {
-        try {
-          const result = await clerk.users.getUserList({ userId: uniqueUserIds, limit: uniqueUserIds.length })
-          const users = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : []
-
-          users.forEach((user) => {
-            if (!user) return
-            const primaryEmail = user.primaryEmailAddress?.emailAddress || user.emailAddresses?.[0]?.emailAddress || null
-            profileMap.set(user.id, {
-              displayName: user.fullName || user.username || primaryEmail || user.id,
-              email: primaryEmail,
-            })
-          })
-
-          const missingUserIds = uniqueUserIds.filter((id) => !profileMap.has(id))
-          if (missingUserIds.length > 0) {
-            throw new Error('Incomplete batch fetch')
-          }
-        } catch (fetchError) {
-          console.error(`[teams/${teamId}] failed to load batch users`, fetchError)
-          await Promise.all(
-            uniqueUserIds.map(async (id) => {
-              if (profileMap.has(id)) return
-              try {
-                const user = await clerk.users.getUser(id)
-                if (!user) {
-                  profileMap.set(id, { displayName: id, email: null })
-                  return
-                }
-                const primaryEmail = user.primaryEmailAddress?.emailAddress || user.emailAddresses?.[0]?.emailAddress || null
-                profileMap.set(id, {
-                  displayName: user.fullName || user.username || primaryEmail || id,
-                  email: primaryEmail,
-                })
-              } catch (singleError) {
-                console.error(`[teams/${teamId}] failed to load user ${id}`, singleError)
-                profileMap.set(id, { displayName: id, email: null })
-              }
-            })
-          )
-        }
-      }
-    }
+    const profileMap = uniqueUserIds.length > 0
+      ? await getClerkUsersMap(uniqueUserIds, { fallbackSingleFetch: true })
+      : new Map()
 
     const enrichedMembers = members.map((member) => {
       const profile = member.user_id ? profileMap.get(member.user_id) : null

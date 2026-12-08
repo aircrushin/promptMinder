@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import { requireUserId } from '@/lib/auth.js'
 import { resolveTeamContext } from '@/lib/team-request.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
-import { clerkClient } from '@clerk/nextjs/server'
-import { or, and, ilike, desc, count as countFn, getTableColumns, isNotNull } from 'drizzle-orm'
-import { prompts } from '@/drizzle/schema/index.js'
+import { getClerkUsersMap } from '@/lib/clerk-users.js'
+import { or, and, eq, inArray, ilike, desc, count as countFn, getTableColumns, isNotNull } from 'drizzle-orm'
+import { favorites, prompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import {
   buildPromptAccessScope,
@@ -62,77 +62,57 @@ export async function GET(request) {
     let promptList = dataResult.map(toSnakeCase)
     const total = countResult[0]?.value || 0
 
-    if (teamId && promptList.length > 0) {
-      const lineageIds = Array.from(new Set(promptList.map((item) => item.lineage_id).filter(Boolean)))
-      const [pendingCountsMap, subscriptionSet] = await Promise.all([
-        listPendingCountsByLineage(db, { teamId, lineageIds }),
-        listSubscriptionsByLineageForUser(db, { teamId, lineageIds, userId }),
+    if (promptList.length > 0) {
+      const promptIds = promptList.map((item) => item.id).filter(Boolean)
+      const lineageIds = teamId
+        ? Array.from(new Set(promptList.map((item) => item.lineage_id).filter(Boolean)))
+        : []
+      const creatorUserIds = Array.from(new Set(promptList.map((p) => p.created_by).filter(Boolean)))
+
+      const [pendingCountsMap, subscriptionSet, favoriteRows, userMap] = await Promise.all([
+        teamId && lineageIds.length > 0
+          ? listPendingCountsByLineage(db, { teamId, lineageIds })
+          : Promise.resolve(new Map()),
+        teamId && lineageIds.length > 0
+          ? listSubscriptionsByLineageForUser(db, { teamId, lineageIds, userId })
+          : Promise.resolve(new Set()),
+        promptIds.length > 0
+          ? db
+              .select({ promptId: favorites.promptId })
+              .from(favorites)
+              .where(and(eq(favorites.userId, userId), inArray(favorites.promptId, promptIds)))
+              .catch(() => [])
+          : Promise.resolve([]),
+        creatorUserIds.length > 0
+          ? getClerkUsersMap(creatorUserIds)
+          : Promise.resolve(new Map()),
       ])
 
+      const favoriteSet = new Set(favoriteRows.map((row) => row.promptId))
+
       promptList = promptList.map((prompt) => {
-        const pendingCount = pendingCountsMap.get(prompt.lineage_id) || 0
+        const pendingCount = teamId ? (pendingCountsMap.get(prompt.lineage_id) || 0) : 0
+        const profile = userMap.get(prompt.created_by)
+        const creator = profile
+          ? {
+              id: profile.id,
+              fullName: profile.fullName,
+              firstName: profile.firstName,
+              lastName: profile.lastName,
+              username: profile.username,
+              imageUrl: profile.imageUrl,
+              email: profile.email,
+            }
+          : null
         return {
           ...prompt,
           pending_count: pendingCount,
           has_pending_requests: pendingCount > 0,
-          is_subscribed: subscriptionSet.has(prompt.lineage_id),
+          is_subscribed: teamId ? subscriptionSet.has(prompt.lineage_id) : false,
+          is_favorited: favoriteSet.has(prompt.id),
+          creator,
         }
       })
-    } else {
-      promptList = promptList.map((prompt) => ({
-        ...prompt,
-        pending_count: 0,
-        has_pending_requests: false,
-        is_subscribed: false,
-      }))
-    }
-
-    // Enrich prompts with creator info if possible
-    if (promptList.length > 0) {
-      const userIds = Array.from(new Set(promptList.map(p => p.created_by).filter(Boolean)))
-
-      if (userIds.length > 0) {
-        try {
-          let clerk
-          if (typeof clerkClient === 'function') {
-            clerk = await clerkClient()
-          } else {
-            clerk = clerkClient
-          }
-
-          if (clerk?.users) {
-            const users = await clerk.users.getUserList({
-              userId: userIds,
-              limit: userIds.length,
-            })
-
-            const userMap = new Map()
-            const userList = Array.isArray(users?.data) ? users.data : (Array.isArray(users) ? users : [])
-
-            userList.forEach(user => {
-              const email = user.emailAddresses?.find(e => e.id === user.primaryEmailAddressId)?.emailAddress
-                || user.emailAddresses?.[0]?.emailAddress
-
-              userMap.set(user.id, {
-                id: user.id,
-                fullName: user.fullName,
-                firstName: user.firstName,
-                lastName: user.lastName,
-                username: user.username,
-                imageUrl: user.imageUrl,
-                email: email
-              })
-            })
-
-            promptList = promptList.map(prompt => ({
-              ...prompt,
-              creator: userMap.get(prompt.created_by) || null
-            }))
-          }
-        } catch (error) {
-          console.warn('Failed to fetch creator details:', error)
-        }
-      }
     }
 
     return NextResponse.json({

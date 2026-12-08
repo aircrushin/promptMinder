@@ -26,9 +26,7 @@ import { useClipboard } from "@/lib/clipboard";
 import { debounce } from "@/lib/debounce-utils";
 import { PromptGrid, PromptGridSkeleton } from "@/components/prompt/PromptGrid";
 import { NewPromptDialog } from "@/components/prompt/NewPromptDialog";
-import { OptimizePromptDialog } from "@/components/prompt/OptimizePromptDialog";
 import { OnboardingDialog } from "@/components/prompt/OnboardingDialog";
-import { VersionHistoryDialog } from "@/components/prompt/VersionHistoryDialog";
 import { Search, Tags, Heart, PlusCircle } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -36,6 +34,14 @@ const TagFilter = dynamic(() => import("@/components/prompt/TagFilter"), {
   loading: () => <Skeleton className="h-10 w-32" />,
   ssr: false,
 });
+const OptimizePromptDialog = dynamic(
+  () => import("@/components/prompt/OptimizePromptDialog").then((mod) => mod.OptimizePromptDialog),
+  { ssr: false }
+);
+const VersionHistoryDialog = dynamic(
+  () => import("@/components/prompt/VersionHistoryDialog").then((mod) => mod.VersionHistoryDialog),
+  { ssr: false }
+);
 
 const ONBOARDING_STORAGE_PREFIX = "promptminder:onboarding:v1";
 const DEFAULT_PROMPT_VERSION = "1.0.0";
@@ -67,21 +73,29 @@ function normalizePrompt(prompt) {
 }
 
 function groupPromptsByTitle(promptList) {
-  const groups = promptList.reduce((acc, prompt) => {
+  const groups = new Map();
+  for (let i = 0; i < promptList.length; i += 1) {
+    const prompt = promptList[i];
     const groupKey = prompt.lineage_id || prompt.title || "Untitled";
-    if (!acc[groupKey]) {
-      acc[groupKey] = [];
+    let bucket = groups.get(groupKey);
+    if (!bucket) {
+      bucket = [];
+      groups.set(groupKey, bucket);
     }
-    acc[groupKey].push(prompt);
-    return acc;
-  }, {});
+    bucket.push(prompt);
+  }
 
-  return Object.entries(groups).map(([, versions]) => ({
-    title: versions[0]?.title || "Untitled",
-    versions: [...versions].sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    ),
-  }));
+  const result = [];
+  for (const versions of groups.values()) {
+    const sorted = versions.length > 1
+      ? [...versions].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+      : versions;
+    result.push({
+      title: sorted[0]?.title || "Untitled",
+      versions: sorted,
+    });
+  }
+  return result;
 }
 
 function getTeamRequestOptions(activeTeamId) {
@@ -166,11 +180,24 @@ export default function PromptsPage() {
         getTeamRequestOptions(activeTeamId)
       );
 
-      if (data.prompts) {
-        setPrompts(data.prompts.map(normalizePrompt));
+      const rawPrompts = Array.isArray(data?.prompts) ? data.prompts : (Array.isArray(data) ? data : []);
+      const normalizedPrompts = rawPrompts.map(normalizePrompt);
+      setPrompts(normalizedPrompts);
+      if (data?.pagination) {
         setPagination(data.pagination);
-      } else {
-        setPrompts(data.map(normalizePrompt));
+      }
+
+      const inlineFavorites = {};
+      let hasInlineFavorites = false;
+      for (let i = 0; i < rawPrompts.length; i += 1) {
+        const item = rawPrompts[i];
+        if (typeof item.is_favorited === "boolean") {
+          inlineFavorites[item.id] = item.is_favorited;
+          hasInlineFavorites = true;
+        }
+      }
+      if (hasInlineFavorites) {
+        setFavoriteStatus((prev) => ({ ...prev, ...inlineFavorites }));
       }
     } catch (error) {
       console.error("Error fetching prompts:", error);
@@ -698,6 +725,15 @@ export default function PromptsPage() {
     setActiveTab(value);
   }, []);
 
+  const handleOpenNewPromptDialog = useCallback(() => {
+    setShowNewPromptDialog(true);
+  }, []);
+
+  const handleTagSelect = useCallback((nextTags) => {
+    setSelectedTags(nextTags);
+    setCurrentPage(1);
+  }, []);
+
   useEffect(() => {
     fetchPrompts();
   }, [fetchPrompts]);
@@ -710,14 +746,18 @@ export default function PromptsPage() {
 
   useEffect(() => {
     if (prompts.length > 0) {
-      const promptIds = prompts.map(p => p.id);
-      checkFavoriteStatus(promptIds);
+      const missingFavoriteIds = prompts
+        .filter((p) => typeof p.is_favorited !== "boolean")
+        .map((p) => p.id);
+      if (missingFavoriteIds.length > 0) {
+        checkFavoriteStatus(missingFavoriteIds);
+      }
     }
   }, [prompts, checkFavoriteStatus]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedTags, activeTeamId]);
+  }, [activeTeamId]);
 
   useEffect(() => {
     const fetchTags = async () => {
@@ -790,8 +830,6 @@ export default function PromptsPage() {
     user?.id,
   ]);
 
-  if (!t) return null;
-  const tp = t.promptsPage;
   const groupedFavorites = useMemo(() => {
     return groupPromptsByTitle(favorites);
   }, [favorites]);
@@ -801,6 +839,9 @@ export default function PromptsPage() {
       return acc;
     }, {});
   }, [favorites]);
+
+  if (!t) return null;
+  const tp = t.promptsPage;
 
   return (
     <div className="min-h-[80vh] bg-white pb-24 sm:pb-0 dark:bg-card">
@@ -874,7 +915,7 @@ export default function PromptsPage() {
                   <TagFilter
                     allTags={allTags}
                     selectedTags={selectedTags}
-                    onTagSelect={setSelectedTags}
+                    onTagSelect={handleTagSelect}
                     className="touch-manipulation w-full md:w-auto"
                     t={t}
                   />
@@ -906,7 +947,7 @@ export default function PromptsPage() {
                     <>
                       <PromptGrid
                         groups={groupedPrompts}
-                        onCreatePrompt={() => setShowNewPromptDialog(true)}
+                        onCreatePrompt={handleOpenNewPromptDialog}
                         onCopyPrompt={handleCopy}
                         onSharePrompt={handleShare}
                         onDeletePrompt={handleDelete}
@@ -964,7 +1005,7 @@ export default function PromptsPage() {
                   <>
                     <PromptGrid
                       groups={groupedFavorites}
-                      onCreatePrompt={() => setShowNewPromptDialog(true)}
+                      onCreatePrompt={handleOpenNewPromptDialog}
                       onCopyPrompt={handleCopy}
                       onSharePrompt={handleShare}
                       onDeletePrompt={handleDelete}
@@ -1002,31 +1043,33 @@ export default function PromptsPage() {
             </div>
           </Tabs>
         </div>
-      <VersionHistoryDialog
-        open={!!selectedVersions}
-        onOpenChange={(open) => {
-          if (!open) setSelectedVersions(null);
-        }}
-        versions={selectedVersions || []}
-        title={tp.versionHistoryTitle}
-        description={
-          selectedVersions?.length
-            ? (tp.versionHistoryDescription || "").replace(
-                "{count}",
-                String(selectedVersions.length)
-              )
-            : undefined
-        }
-        createNewVersionLabel={tp.createNewVersion}
-        restoreLabel={tp.restoreVersion}
-        restoringLabel={tp.restoringVersion}
-        latestLabel={tp.latestVersion}
-        viewDetailsLabel={tp.viewVersionDetails}
-        onCreateNewVersion={handleCreateNewVersion}
-        onRestoreVersion={handleRestoreVersion}
-        restoringVersionId={restoringVersionId}
-        canRestore={Boolean(user)}
-      />
+      {selectedVersions && (
+        <VersionHistoryDialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setSelectedVersions(null);
+          }}
+          versions={selectedVersions}
+          title={tp.versionHistoryTitle}
+          description={
+            selectedVersions.length
+              ? (tp.versionHistoryDescription || "").replace(
+                  "{count}",
+                  String(selectedVersions.length)
+                )
+              : undefined
+          }
+          createNewVersionLabel={tp.createNewVersion}
+          restoreLabel={tp.restoreVersion}
+          restoringLabel={tp.restoringVersion}
+          latestLabel={tp.latestVersion}
+          viewDetailsLabel={tp.viewVersionDetails}
+          onCreateNewVersion={handleCreateNewVersion}
+          onRestoreVersion={handleRestoreVersion}
+          restoringVersionId={restoringVersionId}
+          canRestore={Boolean(user)}
+        />
+      )}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md sm:max-w-md">
           <VisuallyHidden.Root>
@@ -1054,65 +1097,71 @@ export default function PromptsPage() {
       </Dialog>
       <div className="fixed inset-x-4 bottom-4 z-40 sm:hidden">
         <Button
-          onClick={() => setShowNewPromptDialog(true)}
+          onClick={handleOpenNewPromptDialog}
           className="h-11 w-full shadow-lg shadow-primary/20"
         >
           <PlusCircle className="mr-2 h-4 w-4" />
           {tp.create}
         </Button>
       </div>
-      <NewPromptDialog
-        open={showNewPromptDialog}
-        onOpenChange={setShowNewPromptDialog}
-        prompt={newPrompt}
-        onFieldChange={updateNewPromptField}
-        onSubmit={handleCreatePrompt}
-        onCancel={() => setShowNewPromptDialog(false)}
-        isSubmitting={isSubmitting}
-        isOptimizing={isOptimizing}
-        onOptimize={handleOptimize}
-        tagOptions={tagOptions}
-        onCreateTag={handleCreateTag}
-        copy={tp}
-      />
-      <OnboardingDialog
-        key={onboardingTab}
-        initialTab={onboardingTab}
-        open={showOnboardingDialog}
-        onOpenChange={handleOnboardingOpenChange}
-        copy={tp?.onboarding}
-        isImporting={isImportingConversation}
-        onApplyRole={handleApplyRoleTemplate}
-        onImportConversation={handleImportConversation}
-        onApplyDraft={handleApplyConversationDraft}
-        onConversationInvalid={() => {
-          toast({
-            variant: "destructive",
-            description:
-              t?.promptsPage?.onboarding?.validationConversation ||
-              "请先粘贴至少 20 个字符的对话内容",
-            duration: 2000,
-          });
-        }}
-      />
-      <OptimizePromptDialog
-        open={showOptimizeModal}
-        onOpenChange={(open) => {
-          setShowOptimizeModal(open);
-          if (!open) {
+      {showNewPromptDialog && (
+        <NewPromptDialog
+          open={true}
+          onOpenChange={setShowNewPromptDialog}
+          prompt={newPrompt}
+          onFieldChange={updateNewPromptField}
+          onSubmit={handleCreatePrompt}
+          onCancel={() => setShowNewPromptDialog(false)}
+          isSubmitting={isSubmitting}
+          isOptimizing={isOptimizing}
+          onOptimize={handleOptimize}
+          tagOptions={tagOptions}
+          onCreateTag={handleCreateTag}
+          copy={tp}
+        />
+      )}
+      {showOnboardingDialog && (
+        <OnboardingDialog
+          key={onboardingTab}
+          initialTab={onboardingTab}
+          open={true}
+          onOpenChange={handleOnboardingOpenChange}
+          copy={tp?.onboarding}
+          isImporting={isImportingConversation}
+          onApplyRole={handleApplyRoleTemplate}
+          onImportConversation={handleImportConversation}
+          onApplyDraft={handleApplyConversationDraft}
+          onConversationInvalid={() => {
+            toast({
+              variant: "destructive",
+              description:
+                t?.promptsPage?.onboarding?.validationConversation ||
+                "请先粘贴至少 20 个字符的对话内容",
+              duration: 2000,
+            });
+          }}
+        />
+      )}
+      {showOptimizeModal && (
+        <OptimizePromptDialog
+          open={true}
+          onOpenChange={(open) => {
+            setShowOptimizeModal(open);
+            if (!open) {
+              setOptimizedContent("");
+            }
+          }}
+          copy={tp}
+          isOptimizing={isOptimizing}
+          optimizedContent={optimizedContent}
+          onChangeContent={setOptimizedContent}
+          onApply={applyOptimizedContent}
+          onCancel={() => {
+            setShowOptimizeModal(false);
             setOptimizedContent("");
-          }
-        }}
-        copy={tp}
-        isOptimizing={isOptimizing}
-        optimizedContent={optimizedContent}
-        onChangeContent={setOptimizedContent}
-        onApply={applyOptimizedContent}
-        onCancel={() => {
-          setShowOptimizeModal(false);
-          setOptimizedContent("");
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   </div>
   );

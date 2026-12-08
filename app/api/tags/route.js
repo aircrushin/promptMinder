@@ -4,7 +4,7 @@ import { requireUserId } from '@/lib/auth.js'
 import { resolveTeamContext } from '@/lib/team-request.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
 import { ApiError } from '@/lib/api-error.js'
-import { eq, asc, and, inArray, or, ilike, isNull } from 'drizzle-orm'
+import { eq, asc, and, inArray, or, ilike, isNull, sql } from 'drizzle-orm'
 import { tags, prompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { listPublicTagsCached } from '@/lib/public-catalog.js'
@@ -75,6 +75,33 @@ function buildPromptScopeCondition({ teamId, userId }) {
   return buildPromptScopeConditionForUser(userId)
 }
 
+const TAG_UPDATE_BATCH_SIZE = 200
+
+async function batchUpdatePromptTags(updates) {
+  if (updates.length === 0) return 0
+  const updatedAt = new Date()
+
+  for (let i = 0; i < updates.length; i += TAG_UPDATE_BATCH_SIZE) {
+    const chunk = updates.slice(i, i + TAG_UPDATE_BATCH_SIZE)
+    const ids = chunk.map((item) => item.id)
+    const caseChunks = [sql`CASE ${prompts.id}`]
+    for (const item of chunk) {
+      caseChunks.push(sql` WHEN ${item.id} THEN ${item.tags}`)
+    }
+    caseChunks.push(sql` ELSE ${prompts.tags} END`)
+
+    await db
+      .update(prompts)
+      .set({
+        tags: sql.join(caseChunks, sql``),
+        updatedAt,
+      })
+      .where(inArray(prompts.id, ids))
+  }
+
+  return updates.length
+}
+
 async function replaceTagNameInPrompts(scopeCondition, oldTagName, newTagName) {
   const oldNameNormalized = oldTagName.toLowerCase()
   const candidatePrompts = await db
@@ -82,7 +109,7 @@ async function replaceTagNameInPrompts(scopeCondition, oldTagName, newTagName) {
     .from(prompts)
     .where(and(scopeCondition, ilike(prompts.tags, `%${oldTagName}%`)))
 
-  let updatedCount = 0
+  const updates = []
 
   for (const prompt of candidatePrompts) {
     const currentTags = parsePromptTagList(prompt.tags)
@@ -99,17 +126,13 @@ async function replaceTagNameInPrompts(scopeCondition, oldTagName, newTagName) {
       continue
     }
 
-    await db
-      .update(prompts)
-      .set({
-        tags: serializePromptTagList(nextTags),
-        updatedAt: new Date(),
-      })
-      .where(eq(prompts.id, prompt.id))
-    updatedCount += 1
+    updates.push({
+      id: prompt.id,
+      tags: serializePromptTagList(nextTags),
+    })
   }
 
-  return updatedCount
+  return batchUpdatePromptTags(updates)
 }
 
 async function removeTagNamesFromPrompts(scopeCondition, namesToRemove) {
@@ -131,7 +154,7 @@ async function removeTagNamesFromPrompts(scopeCondition, namesToRemove) {
     .where(and(scopeCondition, promptMatchCondition))
 
   const removeSet = new Set(normalizedNames)
-  let updatedCount = 0
+  const updates = []
 
   for (const prompt of candidatePrompts) {
     const currentTags = parsePromptTagList(prompt.tags)
@@ -145,17 +168,13 @@ async function removeTagNamesFromPrompts(scopeCondition, namesToRemove) {
       continue
     }
 
-    await db
-      .update(prompts)
-      .set({
-        tags: nextTags.length > 0 ? serializePromptTagList(nextTags) : null,
-        updatedAt: new Date(),
-      })
-      .where(eq(prompts.id, prompt.id))
-    updatedCount += 1
+    updates.push({
+      id: prompt.id,
+      tags: nextTags.length > 0 ? serializePromptTagList(nextTags) : null,
+    })
   }
 
-  return updatedCount
+  return batchUpdatePromptTags(updates)
 }
 
 function ensureTagMutationAllowed({ tag, userId, requestedTeamId }) {
@@ -191,26 +210,15 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url)
     const includePublic = searchParams.get('includePublic') !== 'false'
 
-    let teamRows = []
-    let personalRows = []
-    let publicRows = []
+    const [scopedRows, publicRows] = await Promise.all([
+      teamId
+        ? db.select().from(tags).where(eq(tags.teamId, teamId)).orderBy(asc(tags.name))
+        : db.select().from(tags).where(eq(tags.userId, userId)).orderBy(asc(tags.name)),
+      includePublic ? listPublicTagsCached({ activeOnly: true }) : Promise.resolve([]),
+    ])
 
-    if (teamId) {
-      // 获取团队标签（teamId 不为 null，userId 为 null）
-      teamRows = await db.select().from(tags)
-        .where(eq(tags.teamId, teamId))
-        .orderBy(asc(tags.name))
-    } else {
-      // 获取个人标签（teamId 为 null，userId 为当前用户）
-      personalRows = await db.select().from(tags)
-        .where(eq(tags.userId, userId))
-        .orderBy(asc(tags.name))
-    }
-
-    // 获取公共标签（复用服务端缓存，避免每次拉取用户标签都直连查询 public_tags）
-    if (includePublic) {
-      publicRows = await listPublicTagsCached({ activeOnly: true })
-    }
+    const teamRows = teamId ? scopedRows : []
+    const personalRows = teamId ? [] : scopedRows
 
     // 返回结构化的响应
     return NextResponse.json({
