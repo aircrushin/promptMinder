@@ -45,12 +45,23 @@
     "promptCoder": "PromptCoder - 代码提示词",
     "liveDrop": "LiveDrop - 实时活动社交层",
     "aiShort": "AIshort - 优秀 Prompt 集合",
+    "promptate": "Promptate - Prompt生成器",
     "llmReadify": "LLM Readify - 网页转文本工具",
+    "julebu": "julebu - 让你上瘾的英语学习工具",
     "copyright": "© {year} PromptMinder. 版权所有"
   },
   "hero": {
+    "mainTitle": "让AI提示词管理更简单",
     "headingLine1": "创建、管理和分享",
     "headingLine2": "你的 AI 提示词",
+    "subtitleStart": "开源的提示词管理平台，为",
+    "animatedText": [
+      "AI从业者",
+      "内容创作者",
+      "开发者",
+      "研究者"
+    ],
+    "subtitleEnd": "打造",
     "description": "支持版本控制、团队协作、智能分类等功能",
     "ctaButton": "免费开始使用",
     "ctaButtonLoggedIn": "进入控制台",
@@ -61,6 +72,20 @@
       "secure": "安全可靠",
       "teamReady": "团队协作"
     },
+    "quickHighlights": [
+      {
+        "title": "版本感知",
+        "description": "自如创建分支、比对差异，随时回滚。"
+      },
+      {
+        "title": "协同工作",
+        "description": "让产品、研究与运营团队在同一工作区协作。"
+      },
+      {
+        "title": "默认安全",
+        "description": "企业级防护与审计记录，数据始终受控。"
+      }
+    ],
     "stats": [
       {
         "label": "接入团队数",
@@ -74,7 +99,22 @@
         "label": "平均节省时间",
         "value": "41%"
       }
-    ]
+    ],
+    "snapshot": {
+      "badge": "工作流快照",
+      "status": "实时同步",
+      "promptLabel": "提示词版本 #24",
+      "promptText": "生成多区域上线计划",
+      "approvalLabel": "审批",
+      "approvalValue": "2 位审阅者已反馈",
+      "experimentsLabel": "实验",
+      "experimentsValue": "成功率 92%"
+    },
+    "advertisement": {
+      "brand": "julebu",
+      "description": "让你上瘾的英语学习工具",
+      "specialOffer": "特别优惠"
+    }
   },
   "features": {
     "title": "强大而简单的功能",
@@ -159,7 +199,10 @@
     "badge": "Prompt Collections",
     "title": "GPT Image2 + Suno Prompts",
     "description": "把图像生成和音乐创作的高质量 prompt 放在同一个入口。浏览 GPT Image2 示例图与完整提示词，也可以直接挑选 Suno 曲风、情绪、BPM 和制作模板。",
+    "primaryCta": "浏览 GPT Image2",
     "secondaryCta": "浏览 Suno",
+    "ctaAriaLabel": "查看 GPT Image2 提示词图库",
+    "sunoCtaAriaLabel": "查看 Suno 音乐提示词模板",
     "featured": "双库精选",
     "categories": {
       "imagePrompts": "图像 prompt",
@@ -169,7 +212,8 @@
     },
     "metrics": {
       "imagePrompts": "图像",
-      "musicPrompts": "音乐"
+      "musicPrompts": "音乐",
+      "libraries": "库"
     },
     "collections": {
       "gptImage2Eyebrow": "Visual prompts",
@@ -177,7 +221,8 @@
       "gptImage2Description": "带示例图、完整提示词和可复用视觉方向，适合海报、人像、插画和字体设计。",
       "sunoEyebrow": "Music prompts",
       "sunoTitle": "Suno",
-      "sunoDescription": "整理曲风、情绪、BPM、配器和制作质感，快速生成可改写的音乐 prompt。"
+      "sunoDescription": "整理曲风、情绪、BPM、配器和制作质感，快速生成可改写的音乐 prompt。",
+      "importNote": "图像和音乐 prompt 都能沉淀到一个库。"
     }
   },
   "language": {
@@ -229,22 +274,10 @@
     "shortcutTitle": "查询快捷方式",
     "shortcutDescription": "search_prompts 的 query，或客户端里的 /prompt，都支持这些写法。",
     "shortcuts": [
-      {
-        "example": "/code-review",
-        "body": "按标题快捷方式查找，连字符和空格等价。"
-      },
-      {
-        "example": "tag:writing 或 #sql",
-        "body": "按标签过滤。"
-      },
-      {
-        "example": "帮我找周报",
-        "body": "模糊匹配标题、描述和标签。"
-      },
-      {
-        "example": "id:<uuid>",
-        "body": "按精确 id 取出一条。"
-      }
+      { "example": "/code-review", "body": "按标题快捷方式查找，连字符和空格等价。" },
+      { "example": "tag:writing 或 #sql", "body": "按标签过滤。" },
+      { "example": "帮我找周报", "body": "模糊匹配标题、描述和标签。" },
+      { "example": "id:<uuid>", "body": "按精确 id 取出一条。" }
     ],
     "connectTitle": "连接到 AI 客户端",
     "connectDescription": "把 MCP 地址加进去后选择登录。授权完成前，客户端会显示 Needs login。",
@@ -386,18 +419,87 @@
   "variableInputs": {
     "title": "变量",
     "fillExamples": "填充示例",
+    "showPreview": "显示预览",
+    "hidePreview": "隐藏预览",
+    "livePreview": "实时预览",
     "copy": "复制",
     "copied": "已复制",
+    "exampleFilled": "示例数据已填充。",
+    "previewCopied": "预览内容已复制到剪贴板。",
+    "copyFailed": "复制失败。",
+    "fillVariablesHint": "💡 填写上方变量以查看完整预览效果。",
+    "requiredFieldsError": "请填写所有必需的变量字段。",
     "variableCount": "{count} 个变量"
+  },
+  "dynamicVariablesDemo": {
+    "title": "动态变量功能演示",
+    "subtitle": "体验 {{variable}} 语法的强大功能",
+    "presetTemplates": "预设模板",
+    "customPrompt": "自定义提示词",
+    "customDescription": "输入您自己的提示词内容",
+    "promptContent": "提示词内容",
+    "customMode": "自定义模式",
+    "usageInstructions": "使用说明",
+    "syntaxRules": "📝 语法规则",
+    "syntaxItems": [
+      "使用 {{变量名}} 定义变量",
+      "变量名支持字母、数字、下划线、连字符",
+      "系统会自动识别并生成输入字段",
+      "支持智能类型推断（文本、邮箱、数字等）"
+    ],
+    "smartFeatures": "🎯 智能特性",
+    "smartItems": [
+      "自动生成友好的显示名称",
+      "智能占位符提示",
+      "实时预览功能",
+      "一键填充示例数据"
+    ],
+    "bestPractices": "💡 最佳实践",
+    "namingConvention": "命名规范",
+    "namingDescription": "使用描述性的变量名，如 user_name 而不是 x",
+    "typeHints": "类型提示",
+    "typeDescription": "在变量名中包含类型信息，如 email、age、content",
+    "clearStructure": "结构清晰",
+    "structureDescription": "将相关变量分组，使用清晰的上下文结构",
+    "customPlaceholder": "输入包含 {{变量名}} 的提示词内容...",
+    "categories": {
+      "career": "职业发展",
+      "marketing": "营销推广",
+      "education": "教育培训",
+      "development": "开发工具"
+    },
+    "templates": {
+      "resume": {
+        "title": "个人简历助手",
+        "description": "根据个人信息自动生成专业简历"
+      },
+      "marketing": {
+        "title": "产品营销文案",
+        "description": "为产品创建有说服力的营销文案"
+      },
+      "learning": {
+        "title": "学习计划制定",
+        "description": "根据个人情况制定个性化学习计划"
+      },
+      "codeReview": {
+        "title": "代码审查助手",
+        "description": "专业的代码质量审查和改进建议"
+      }
+    }
   },
   "privacyPolicy": {
     "title": "隐私政策",
+    "introductionTitle": "1. 引言",
     "introductionContent": "欢迎访问我们的服务。我们重视您的隐私，并致力于保护您的个人信息。本隐私政策详细说明了我们如何收集、使用、存储和保护您的信息。请仔细阅读以下内容，了解我们的数据处理方式。",
+    "collectionTitle": "2. 信息收集",
+    "collectionIntro": "我们收集的信息包括：",
     "collectionItems": [
       "您主动提供的信息（如注册信息、个人资料等）",
       "使用服务时自动收集的信息（如设备信息、日志数据等）",
       "来自第三方的信息（如您使用第三方账号登录时）"
     ],
+    "usageTitle": "3. 信息使用",
+    "usageIntro": "我们使用收集的信息用于：",
     "usageItems": [
       "提供、维护和改进我们的服务",
       "处理您的请求和订单",
@@ -405,22 +507,30 @@
       "防止欺诈和提升安全性",
       "进行数据分析和研究"
     ],
+    "sharingTitle": "4. 信息共享",
+    "sharingIntro": "我们不会出售您的个人信息。仅在以下情况下可能会共享您的信息：",
     "sharingItems": [
       "经过您的明确同意",
       "与我们的服务提供商合作时",
       "法律要求或执法需要时"
     ],
+    "securityTitle": "5. 信息安全",
+    "securityIntro": "我们采取多种安全措施保护您的个人信息：",
     "securityItems": [
       "使用加密技术保护数据传输",
       "定期更新安全系统",
       "严格控制数据访问权限",
       "定期进行安全审计"
     ],
+    "cookiesTitle": "6. Cookie 使用",
+    "cookiesIntro": "我们使用 Cookie 和类似技术来提供更好的服务体验。这些技术帮助我们：",
     "cookiesItems": [
       "记住您的登录状态",
       "理解和保存您的偏好设置",
       "分析网站流量和使用情况"
     ],
+    "rightsTitle": "7. 您的权利",
+    "rightsIntro": "关于您的个人信息，您有权：",
     "rightsItems": [
       "访问和查看您的个人信息",
       "更正不准确的信息",
@@ -428,7 +538,10 @@
       "反对或限制信息处理",
       "数据可携带性"
     ],
+    "updatesTitle": "8. 隐私政策更新",
     "updatesContent": "我们可能会不时更新本隐私政策。更新后的政策将在网站上发布，重大变更时我们会通过适当方式通知您。继续使用我们的服务即表示您同意最新的隐私政策。",
+    "contactTitle": "9. 联系我们",
+    "contactIntro": "如果您对本隐私政策有任何疑问或建议，请通过以下方式联系我们：",
     "contactItems": [
       "电子邮件：ultrav0229@gmail.com"
     ],
@@ -436,12 +549,17 @@
   },
   "termsOfService": {
     "title": "使用条款",
+    "acceptanceTitle": "1. 协议接受",
     "acceptanceContent": "欢迎使用我们的服务。通过访问或使用我们的服务，您同意受本使用条款的约束。如果您不同意这些条款，请勿使用我们的服务。",
+    "serviceDescriptionTitle": "2. 服务说明",
+    "serviceDescriptionIntro": "我们提供的服务包括：",
     "serviceDescriptionItems": [
       "AI提示词的创建、分享和使用",
       "用户社区互动和交流",
       "相关资源和工具的使用"
     ],
+    "userResponsibilitiesTitle": "3. 用户责任",
+    "userResponsibilitiesIntro": "作为用户，您同意：",
     "userResponsibilitiesItems": [
       "提供真实、准确的信息",
       "保护账户安全，对账户活动负责",
@@ -449,30 +567,41 @@
       "尊重他人的知识产权",
       "不发布违法、有害或不当内容"
     ],
+    "intellectualPropertyTitle": "4. 知识产权",
+    "intellectualPropertyIntro": "平台上的内容所有权说明：",
     "intellectualPropertyItems": [
       "平台内容和服务的知识产权归我们所有",
       "用户创建的内容版权归用户所有",
       "用户授予平台使用和展示其内容的权利",
       "禁止未经授权复制或使用平台内容"
     ],
+    "serviceChangesTitle": "5. 服务变更和终止",
+    "serviceChangesIntro": "我们保留以下权利：",
     "serviceChangesItems": [
       "随时修改或终止服务的任何部分",
       "因违反条款暂停或终止用户账户",
       "更改服务费用（如适用）",
       "限制某些功能的使用"
     ],
+    "disclaimerTitle": "6. 免责声明",
+    "disclaimerIntro": "服务按\"现状\"提供，我们：",
     "disclaimerItems": [
       "不保证服务不会中断或无错误",
       "不对用户产生的损失负责",
       "不对第三方内容负责",
       "保留更改服务的权利"
     ],
+    "disputeResolutionTitle": "7. 争议解决",
+    "disputeResolutionIntro": "关于争议解决：",
     "disputeResolutionItems": [
       "适用中华人民共和国法律",
       "通过友好协商解决争议",
       "无法协商解决时，提交法院裁决"
     ],
+    "termsModificationTitle": "8. 条款修改",
     "termsModificationContent": "我们可能会不时更新这些使用条款。更新后的条款将在网站上发布，重大变更时我们会通知用户。继续使用我们的服务即表示您接受修改后的条款。",
+    "contactTitle": "9. 联系方式",
+    "contactIntro": "如果您对本使用条款有任何疑问，请联系我们：",
     "contactItems": [
       "电子邮件：ultrav0229@gmail.com"
     ],
@@ -490,6 +619,7 @@
     "createSuccess": "提示词创建成功",
     "createError": "创建失败，请重试",
     "optimizeError": "优化失败",
+    "optimizeParsingError": "解析响应数据出错：",
     "optimizeRetry": "优化失败，请重试",
     "title": "提示词库",
     "totalPrompts": "共 {count} 个提示词",
@@ -507,6 +637,7 @@
     "restoreSuccess": "已恢复为新版本 v{version}",
     "restorePendingApproval": "恢复请求已提交审批",
     "restoreError": "恢复失败，请重试",
+    "restoreAlreadyLatest": "当前已是最新版本",
     "deleteConfirmTitle": "确认删除",
     "deleteConfirmDescription": "你确定要删除这个提示词吗？此操作无法撤销。",
     "cancel": "取消",
@@ -526,6 +657,7 @@
     "variableTip": "💡 提示：使用 {{变量名}} 语法可以创建动态变量",
     "creating": "创建中...",
     "create": "创建",
+    "agentEntry": "进入 AI Agent",
     "optimizeButton": "优化提示词",
     "optimizePreviewTitle": "优化结果预览",
     "optimizePlaceholder": "正在生成优化内容...",
@@ -556,6 +688,7 @@
       "converting": "转换中...",
       "importTip": "提炼时，对话会发送给本站配置的智谱模型。请先移除敏感信息；原始对话不会保存到提示词库。",
       "footerHint": "可随时从提示词库打开「从对话提炼」。",
+      "importSuccess": "已根据对话生成草稿，请确认后创建。",
       "importError": "导入失败，请检查对话内容后重试。",
       "validationConversation": "请先粘贴至少 20 个字符的对话内容",
       "roles": [
@@ -603,6 +736,8 @@
     "errorTitleRequired": "请输入标题",
     "errorContentRequired": "请输入提示词内容",
     "optimizeError": "优化失败",
+    "optimizeParsingError": "解析响应数据出错：",
+    "optimizationErrorLog": "优化错误：",
     "formTitleLabel": "标题",
     "formContentLabel": "提示词内容",
     "formDescriptionLabel": "描述",
@@ -620,7 +755,8 @@
     "cancel": "取消",
     "optimizePreviewTitle": "优化结果预览",
     "optimizePlaceholder": "正在生成优化内容...",
-    "applyOptimization": "应用优化结果"
+    "applyOptimization": "应用优化结果",
+    "agentEntry": "进入 AI Agent"
   },
   "promptDetailPage": {
     "backToList": "返回提示词列表",
@@ -652,6 +788,7 @@
     "restoreSuccess": "已恢复为新版本 v{version}",
     "restorePendingApproval": "恢复请求已提交审批",
     "restoreError": "恢复失败，请重试",
+    "restoreAlreadyLatest": "当前已是最新版本",
     "restoreConfirmTitle": "确认恢复版本",
     "restoreConfirmDescription": "将基于 v{version} 创建一条新的最新版本，不会删除现有历史。",
     "restoreConfirm": "确认恢复",
@@ -663,6 +800,7 @@
     "descriptionPendingApproval": "描述变更已提交审批",
     "openInPlaygroundTooltip": "在工作台打开",
     "addTagTooltip": "添加标签",
+    "newTagPlaceholder": "新标签...",
     "searchTagPlaceholder": "搜索或创建标签...",
     "createNewTag": "创建",
     "tagExists": "标签已存在",
@@ -670,7 +808,67 @@
     "tagSaveSuccess": "标签已添加",
     "tagSaveSuccessDesc": "标签已成功添加到提示词",
     "tagSaveErrorDesc": "无法添加标签，请稍后重试",
-    "tagPendingApproval": "标签变更已提交审批"
+    "tagPendingApproval": "标签变更已提交审批",
+    "chatTest": {
+      "sendMessageErrorDefault": "请求失败，请检查 API Key 是否正确",
+      "sendMessageErrorPrefix": "错误：{errorMessage}",
+      "sendMessageErrorNetwork": "请求失败，请检查 API Key 是否正确以及网络连接是否正常",
+      "cardTitle": "测试",
+      "settingsApiKeyLabel": "API Key (兼容OpenAI)",
+      "settingsUseDefaultKey": "使用默认 Key",
+      "settingsUseCustomKey": "使用自定义 Key",
+      "settingsApiKeyPlaceholder": "输入您的 API Key",
+      "settingsModelPlaceholder": "输入模型名称 (例如: gpt-3.5-turbo)",
+      "settingsBaseURLPlaceholder": "BaseURL 默认: https://open.bigmodel.cn/api/paas/v4",
+      "settingsModelLabel": "模型",
+      "settingsBaseURLLabel": "BaseURL",
+      "settingsSelectModelLabel": "选择模型",
+      "settingsModelOptionDefault": "GLM-4-Flash (免费)",
+      "settingsParamsLabel": "模型参数",
+      "settingsParamTemperature": "Temperature",
+      "settingsParamMaxTokens": "Max Tokens",
+      "settingsParamTopP": "Top P",
+      "settingsTempTooltip": "控制输出的随机性和创造性。值越高，回答越具有创造性但可能不太准确；值越低，回答越保守和确定。",
+      "settingsTokensTooltip": "限制模型回答的最大长度。一个token大约等于0.75个中文字或1.5个英文字母。",
+      "settingsTopPTooltip": "控制词汇选择的多样性。值越高，选择范围越广；值越低，选择越保守。与Temperature配合使用效果更好。",
+      "settingsParamsDescription": "调整这些参数可以控制AI回答的长度和创造性",
+      "inputPlaceholder": "输入消息...",
+      "defaultPromptTitle": "测试",
+      "clearChatTooltip": "清空聊天记录",
+      "settingsTooltip": "设置",
+      "apiKeyLabel": "API Key",
+      "apiKeyTooltip": "输入您的 API Key 以使用自定义设置。兼容 OpenAI 格式的 API。",
+      "useDefaultKeyButton": "使用默认 Key",
+      "useCustomKeyButton": "使用自定义 Key",
+      "modelLabel": "模型",
+      "modelPlaceholder": "输入模型名称 (例如: gpt-3.5-turbo)",
+      "baseURLabel": "Base URL",
+      "baseURLPlaceholder": "BaseURL 默认: https://open.bigmodel.cn/api/paas/v4",
+      "selectModelLabel": "选择模型",
+      "glm4FlashModelFree": "GLM-4-Flash (免费)",
+      "modelParametersLabel": "模型参数",
+      "modelParametersTooltip": "调整这些参数可以控制AI回答的长度和创造性",
+      "temperatureLabel": "Temperature",
+      "temperatureTooltip": "控制输出的随机性和创造性。值越高，回答越具有创造性但可能不太准确；值越低，回答越保守和确定。",
+      "maxTokensLabel": "Max Tokens",
+      "maxTokensTooltip": "限制模型回答的最大长度。一个token大约等于0.75个中文字或1.5个英文字母。",
+      "topPLabel": "Top P",
+      "topPTooltip": "控制词汇选择的多样性。值越高，选择范围越广；值越低，选择越保守。与Temperature配合使用效果更好。",
+      "startConversationTitle": "开始一段对话",
+      "startConversationDescription": "输入您的问题，AI将根据当前的提示进行回答。",
+      "userLabel": "你",
+      "aiAssistantLabel": "AI助手",
+      "editMessageTooltip": "编辑消息",
+      "cancelButton": "取消",
+      "saveAndResendButton": "保存并重新发送",
+      "currentPromptPrefix": "当前使用",
+      "currentPromptSuffix": "提示进行对话",
+      "defaultInputHint": "输入消息开始对话",
+      "variablesRequiredError": "测试前请先填写所有必需的变量字段。",
+      "copyTooltip": "复制",
+      "copied": "已复制",
+      "regenerateTooltip": "重新生成"
+    }
   },
   "promptDiffPage": {
     "title": "版本差异对比",
@@ -693,6 +891,25 @@
     "sendMessageErrorDefault": "请求失败，请检查 API Key 是否正确",
     "sendMessageErrorPrefix": "错误：{errorMessage}",
     "sendMessageErrorNetwork": "请求失败，请检查 API Key 是否正确以及网络连接是否正常",
+    "cardTitle": "测试",
+    "settingsApiKeyLabel": "API Key (兼容OpenAI)",
+    "settingsUseDefaultKey": "使用默认 Key",
+    "settingsUseCustomKey": "使用自定义 Key",
+    "settingsApiKeyPlaceholder": "输入您的 API Key",
+    "settingsModelPlaceholder": "输入模型名称 (例如: gpt-3.5-turbo)",
+    "settingsBaseURLPlaceholder": "BaseURL 默认: https://open.bigmodel.cn/api/paas/v4",
+    "settingsModelLabel": "模型",
+    "settingsBaseURLLabel": "BaseURL",
+    "settingsSelectModelLabel": "选择模型",
+    "settingsModelOptionDefault": "GLM-4-Flash (免费)",
+    "settingsParamsLabel": "模型参数",
+    "settingsParamTemperature": "Temperature",
+    "settingsParamMaxTokens": "Max Tokens",
+    "settingsParamTopP": "Top P",
+    "settingsTempTooltip": "控制输出的随机性和创造性。值越高，回答越具有创造性但可能不太准确；值越低，回答越保守和确定。",
+    "settingsTokensTooltip": "限制模型回答的最大长度。一个token大约等于0.75个中文字或1.5个英文字母。",
+    "settingsTopPTooltip": "控制词汇选择的多样性。值越高，选择范围越广；值越低，选择越保守。与Temperature配合使用效果更好。",
+    "settingsParamsDescription": "调整这些参数可以控制AI回答的长度和创造性",
     "inputPlaceholder": "输入消息...",
     "defaultPromptTitle": "测试",
     "clearChatTooltip": "清空聊天记录",
@@ -708,6 +925,7 @@
     "selectModelPlaceholder": "选择模型",
     "modelLabel": "模型",
     "modelPlaceholder": "输入模型名称 (例如: gpt-3.5-turbo)",
+    "baseURLabel": "Base URL",
     "baseURLPlaceholder": "https://api.example.com/v1",
     "selectModelLabel": "选择模型",
     "glm4FlashModelFree": "GLM-4-Flash (免费)",
@@ -738,10 +956,12 @@
     "backToList": "返回提示词列表",
     "title": "标签管理",
     "newTagButton": "新建标签",
+    "noTagsMessage": "暂无标签，点击右上角添加新标签",
     "publicTagsTitle": "公共标签",
     "publicTagDescription": "所有用户都可以使用",
     "publicTagBadge": "公共",
     "privateTagsTitle": "我的标签",
+    "noPublicTags": "暂无公共标签",
     "noPrivateTags": "暂无个人标签，点击右上角创建新标签",
     "privateTagBadge": "个人",
     "teamTagsTitle": "团队标签",
@@ -783,13 +1003,16 @@
     "copyToWorkspaceButton": "拷贝到我的工作台",
     "copyToWorkspaceButtonLoading": "复制中...",
     "copyToWorkspaceSuccess": "已复制到工作台",
-    "copyToWorkspaceError": "复制失败，请重试"
+    "copyToWorkspaceError": "复制失败，请重试",
+    "loginRequired": "请先登录"
   },
   "promptEditPage": {
     "createVersionSuccess": "新版本创建成功！",
     "updateSuccess": "提示词更新成功！",
     "updateError": "更新失败，请重试",
     "optimizeError": "优化失败",
+    "optimizeParsingError": "解析响应数据出错：",
+    "optimizeErrorLog": "优化错误：",
     "optimizeRetry": "优化失败，请重试",
     "applyOptimizeSuccess": "已应用优化结果",
     "title": "编辑提示词",
@@ -858,7 +1081,9 @@
       "submitFailed": "提交失败",
       "reviewSuccess": "审核完成",
       "reviewFailed": "审核失败",
-      "deleteSuccess": "删除成功"
+      "deleteSuccess": "删除成功",
+      "deleteFailed": "删除失败",
+      "networkError": "网络错误，请重试"
     },
     "pagination": {
       "previous": "上一页",
@@ -872,10 +1097,14 @@
     "title": "GPT Image 2 Prompts",
     "description": "从目标页面抓取并整理的 GPT Image 2 案例库。保留示例图与完整提示词，方便快速筛选、复用、改写并导入到你的提示词库。",
     "featuredSample": "精选案例",
+    "searchSrOnly": "搜索提示词",
     "searchPlaceholder": "搜索标题、分类或提示词",
+    "previewAriaLabel": "预览 {title}",
+    "sourcePrefix": "来源：",
     "metrics": {
       "cases": "案例",
-      "categories": "分类"
+      "categories": "分类",
+      "sourcePages": "来源页"
     },
     "filters": {
       "all": "全部",
@@ -899,7 +1128,9 @@
     "toasts": {
       "importSuccessTitle": "导入成功",
       "importSuccessDescription": "提示词已导入到你的提示词库",
-      "importErrorTitle": "导入失败"
+      "approvalRequiredDescription": "已提交审批请求",
+      "importErrorTitle": "导入失败",
+      "importErrorDescription": "导入失败，请稍后重试"
     },
     "emptyState": {
       "title": "没有匹配的提示词",
@@ -924,22 +1155,27 @@
       "noContributionsDefault": "当前没有任何贡献记录",
       "queueCleared": "队列已清空",
       "queuePending": "{count}条待审核",
+      "loadingStats": "统计加载中...",
       "status": {
         "pending": "待审核",
         "approved": "已通过",
         "rejected": "已拒绝"
       },
+      "statusLabel": "Status",
       "percentOfTotal": "占总数 {percent}%",
       "category": "类别",
+      "submittedAt": "提交时间",
       "viewDetails": "查看详情",
       "viewFullDetails": "查看完整详情页",
       "delete": "删除",
       "deleteConfirm": "确定要删除这个贡献吗？此操作无法撤销。",
+      "contributor": "贡献者",
       "contributorInfo": "贡献者信息",
       "anonymous": "匿名",
       "today": "今天",
       "yesterday": "昨天",
       "daysAgo": "{days}天前",
+      "reviewWorkbench": "审核工作台",
       "refreshData": "刷新数据",
       "refreshTooltip": "重新获取最新统计与列表",
       "quickFilter": "快速筛选",
@@ -955,6 +1191,7 @@
       "noContent": "（暂无内容）",
       "submitter": "提交者",
       "submitTime": "提交时间",
+      "reviewTime": "审核时间",
       "reviewer": "审核人",
       "reviewNotes": "审核备注（可选）",
       "reviewNotesPlaceholder": "添加审核备注或意见...",
@@ -970,6 +1207,8 @@
       "reviewFailed": "审核失败",
       "reviewFailedRetry": "操作失败，请重试",
       "deleteSuccess": "删除成功",
+      "deleteFailed": "删除失败",
+      "networkError": "网络错误，请重试",
       "loadError": "错误",
       "loadErrorDesc": "加载贡献列表失败",
       "reviewedAt": "审核时间",
@@ -979,18 +1218,25 @@
       "modal": {
         "title": "贡献详情",
         "description": "查看详细内容并进行审核",
+        "titleLabel": "标题",
         "categoryLabel": "角色/类别",
+        "contentLabel": "提示词内容",
         "currentStatus": "当前状态",
         "adminNotes": "管理员备注",
         "adminNotesPlaceholder": "添加审核备注...",
+        "approveAndPublish": "通过并发布",
+        "approveOnly": "仅通过",
         "reject": "拒绝"
       },
       "toast": {
         "reviewSuccess": "审核完成",
         "reviewFailed": "审核失败",
         "deleteSuccess": "删除成功",
+        "deleteFailed": "删除失败",
+        "networkError": "网络错误，请重试",
         "approved": "通过",
-        "rejected": "拒绝"
+        "rejected": "拒绝",
+        "andPublished": "并发布到公共库"
       },
       "detailPage": {
         "backToList": "返回列表",
@@ -1031,8 +1277,10 @@
     "noInvites": "当前没有新的团队邀请",
     "noInvitesDesc": "收到邀请后会在这里显示",
     "refresh": "刷新",
+    "refreshList": "刷新列表",
     "loading": "加载中...",
     "acceptInvite": "接受邀请",
+    "accepting": "处理中...",
     "roleAdmin": "管理员",
     "roleMember": "成员",
     "invitedAt": "邀请时间",
@@ -1050,6 +1298,8 @@
     "teamNamePlaceholder": "例如：产品研发团队",
     "descriptionLabel": "团队简介（可选）",
     "descriptionPlaceholder": "为团队写一段简短的介绍",
+    "personalSpaceLabel": "设为个人空间",
+    "personalSpaceDescription": "个人空间只允许自己使用，不支持邀请成员。",
     "cancel": "取消",
     "create": "创建团队",
     "limitReachedTitle": "无法创建团队",
@@ -1122,10 +1372,13 @@
       "confirm": "确认离开"
     },
     "acceptInvite": "接受邀请",
+    "declineInvite": "拒绝邀请",
     "removeMember": "移除成员",
+    "changeRole": "更改角色",
     "member": "成员",
     "admin": "管理员",
     "ownerRole": "拥有者",
+    "pendingMember": "待邀请成员",
     "inviteSent": "邀请已发送",
     "memberUpdated": "成员信息已更新",
     "memberRemoved": "成员已移除",
@@ -1167,7 +1420,9 @@
   },
   "pagination": {
     "total": "共 {total} 条",
+    "itemsPerPage": "每页",
     "items": "条",
+    "goTo": "跳至",
     "page": "页"
   },
   "favorites": {
@@ -1188,6 +1443,7 @@
     "promptTemplate": "提示词模板",
     "promptTemplateDescription": "与提示词详情页一致的编辑体验，可快速从库中导入。",
     "promptTemplatePlaceholder": "在此输入您的提示词模板...\n\n示例：\n写一封{{语气}}的邮件给{{收件人}}，关于{{主题}}。",
+    "promptTemplateHint": "使用 {{变量名}} 语法定义动态变量",
     "templateSource": "模板来源",
     "importFromPrompts": "从提示词导入",
     "apiSettings": "API 设置",
@@ -1231,6 +1487,7 @@
     "apiEndpoint": "API 端点",
     "apiKey": "API 密钥",
     "apiKeyPlaceholder": "sk-...",
+    "apiKeyHint": "您的 API 密钥不会存储在我们的服务器上",
     "model": "模型",
     "modelParameters": "模型参数",
     "temperature": "温度",
@@ -1252,6 +1509,7 @@
     "results": "结果",
     "resultComparisonTitle": "结果对比",
     "resultComparisonDescription": "查看每个用例的解析后提示词、输出、耗时与用量。",
+    "runAllTests": "运行所有测试",
     "running": "运行中",
     "reset": "重置",
     "resolvedPrompt": "解析后的提示词",
@@ -1272,6 +1530,7 @@
     "completedCount": "{count} 个已完成",
     "finishedRunning": "已完成运行 {count} 个测试用例",
     "errorPromptRequired": "请输入提示词模板",
+    "errorApiRequired": "请配置 API 设置",
     "errorApiKeyRequired": "请提供 API 密钥或启用已保存的凭据",
     "resetComplete": "工作台已重置",
     "importDialogTitle": "从提示词库导入",
@@ -1292,6 +1551,45 @@
     "userPromptPlaceholder": "输入用户消息...",
     "importButton": "导入",
     "versions": "个版本"
+  },
+  "agent": {
+    "welcome": {
+      "title": "Decant",
+      "subtitle": "SOTA提示词优化Agent",
+      "description": "帮助您创建、优化和完善 AI 提示词的智能助手",
+      "suggestions": {
+        "creativeContent": "小红书文案生成器",
+        "codingAssistant": "React 前端工程师",
+        "dataAnalysis": "数据分析师",
+        "onlineEducation": "万物解释器"
+      }
+    },
+    "promptLibrary": {
+      "buttonTitle": "从提示词库导入",
+      "buttonSubtitle": "从您的提示词库中选择一个开始对话",
+      "title": "从提示词库导入",
+      "subtitle": "选择一个提示词作为对话起点",
+      "searchPlaceholder": "搜索提示词...",
+      "allTags": "全部",
+      "loading": "加载中...",
+      "noResults": "未找到匹配的提示词",
+      "empty": "暂无提示词，去创建一个吧",
+      "usePrompt": "使用"
+    },
+    "chat": {
+      "inputPlaceholder": "给 Decant Agent 发送消息...",
+      "keyboardHint": "按 Enter 发送，Shift+Enter 换行",
+      "clearConversation": "清空对话",
+      "thinking": "思考中...",
+      "you": "您",
+      "agentName": "Decant Agent",
+      "copied": "已复制到剪贴板",
+      "copyFailed": "复制失败",
+      "editResend": "编辑并重新发送",
+      "copy": "复制",
+      "cancelEdit": "取消",
+      "confirmResend": "重新发送"
+    }
   },
   "cli": {
     "badge": "开发者工具",

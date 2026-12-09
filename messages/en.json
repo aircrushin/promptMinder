@@ -45,12 +45,23 @@
     "promptCoder": "PromptCoder - Code Prompts",
     "liveDrop": "LiveDrop - Real-Time Event Social Layer",
     "aiShort": "AIshort - Excellent Prompt Collection",
+    "promptate": "Promptate - Prompt Generator",
     "llmReadify": "LLM Readify - Web to Text Tool",
+    "julebu": "julebu - An addictive English learning tool",
     "copyright": "© {year} PromptMinder. All rights reserved"
   },
   "hero": {
+    "mainTitle": "Simpler Prompt Management",
     "headingLine1": "Create, version, and share",
     "headingLine2": "your AI prompts",
+    "subtitleStart": "An open-source prompt platform built for ",
+    "animatedText": [
+      "AI practitioners",
+      "content creators",
+      "developers",
+      "researchers"
+    ],
+    "subtitleEnd": "",
     "description": "Supports version control, team collaboration, smart categorization, and more.",
     "ctaButton": "Start Exploring",
     "ctaButtonLoggedIn": "Go to Console",
@@ -61,6 +72,20 @@
       "secure": "Secure",
       "teamReady": "Team Ready"
     },
+    "quickHighlights": [
+      {
+        "title": "Version aware",
+        "description": "Branch, compare, and roll back prompts without fear."
+      },
+      {
+        "title": "Collaborative",
+        "description": "Bring product, research, and ops into the same workspace."
+      },
+      {
+        "title": "Secure by default",
+        "description": "Enterprise-grade protection and audit trails built in."
+      }
+    ],
     "stats": [
       {
         "label": "Teams onboarded",
@@ -74,7 +99,22 @@
         "label": "Avg. time saved",
         "value": "41%"
       }
-    ]
+    ],
+    "snapshot": {
+      "badge": "Workflow snapshot",
+      "status": "Live sync",
+      "promptLabel": "Prompt version #24",
+      "promptText": "Generate a launch plan for a multi-region rollout",
+      "approvalLabel": "Approval",
+      "approvalValue": "2 reviewers left feedback",
+      "experimentsLabel": "Experiments",
+      "experimentsValue": "92% success rate"
+    },
+    "advertisement": {
+      "brand": "julebu",
+      "description": "An addictive English learning tool",
+      "specialOffer": "SPECIAL OFFER"
+    }
   },
   "features": {
     "title": "Powerful and Simple Features",
@@ -155,7 +195,10 @@
     "badge": "Prompt Collections",
     "title": "GPT Image2 + Suno Prompts",
     "description": "One landing section for high-quality image and music prompts. Browse GPT Image2 examples with full prompts, then switch to Suno templates for genre, mood, BPM, and production direction.",
+    "primaryCta": "Explore GPT Image2",
     "secondaryCta": "Explore Suno",
+    "ctaAriaLabel": "View GPT Image2 prompt gallery",
+    "sunoCtaAriaLabel": "View Suno music prompt templates",
     "featured": "Dual library",
     "categories": {
       "imagePrompts": "Image prompts",
@@ -165,7 +208,8 @@
     },
     "metrics": {
       "imagePrompts": "Image",
-      "musicPrompts": "Music"
+      "musicPrompts": "Music",
+      "libraries": "Libraries"
     },
     "collections": {
       "gptImage2Eyebrow": "Visual prompts",
@@ -173,7 +217,8 @@
       "gptImage2Description": "Sample images, full prompts, and reusable visual direction for posters, portraits, illustrations, and typography.",
       "sunoEyebrow": "Music prompts",
       "sunoTitle": "Suno",
-      "sunoDescription": "Genre, mood, BPM, instrumentation, and production notes for fast music prompt drafting."
+      "sunoDescription": "Genre, mood, BPM, instrumentation, and production notes for fast music prompt drafting.",
+      "importNote": "Keep image and music prompts in one working library."
     }
   },
   "language": {
@@ -225,22 +270,10 @@
     "shortcutTitle": "Lookup shortcuts",
     "shortcutDescription": "These work in search_prompts and in clients that expose the /prompt MCP prompt.",
     "shortcuts": [
-      {
-        "example": "/code-review",
-        "body": "Match a title shortcut. Hyphens and spaces are equivalent."
-      },
-      {
-        "example": "tag:writing or #sql",
-        "body": "Filter by tag."
-      },
-      {
-        "example": "weekly report helper",
-        "body": "Fuzzy-match title, description, and tags."
-      },
-      {
-        "example": "id:<uuid>",
-        "body": "Fetch one prompt by exact id."
-      }
+      { "example": "/code-review", "body": "Match a title shortcut. Hyphens and spaces are equivalent." },
+      { "example": "tag:writing or #sql", "body": "Filter by tag." },
+      { "example": "weekly report helper", "body": "Fuzzy-match title, description, and tags." },
+      { "example": "id:<uuid>", "body": "Fetch one prompt by exact id." }
     ],
     "connectTitle": "Connect an AI client",
     "connectDescription": "Add the MCP URL, then choose log in. Clients show Needs login until OAuth finishes.",
@@ -382,18 +415,87 @@
   "variableInputs": {
     "title": "Variables",
     "fillExamples": "Fill Examples",
+    "showPreview": "Show Preview",
+    "hidePreview": "Hide Preview",
+    "livePreview": "Live Preview",
     "copy": "Copy",
     "copied": "Copied",
+    "exampleFilled": "Example data has been filled.",
+    "previewCopied": "Preview content copied to clipboard.",
+    "copyFailed": "Copy failed.",
+    "fillVariablesHint": "💡 Fill in the variables above to see the full preview.",
+    "requiredFieldsError": "Please fill in all required variable fields.",
     "variableCount": "{count} variables"
+  },
+  "dynamicVariablesDemo": {
+    "title": "Dynamic Variables Demo",
+    "subtitle": "Experience the power of {{variable}} syntax",
+    "presetTemplates": "Preset Templates",
+    "customPrompt": "Custom Prompt",
+    "customDescription": "Enter your own prompt content",
+    "promptContent": "Prompt Content",
+    "customMode": "Custom Mode",
+    "usageInstructions": "Usage Instructions",
+    "syntaxRules": "📝 Syntax Rules",
+    "syntaxItems": [
+      "Use {{variableName}} to define variables",
+      "Variable names support letters, numbers, underscores, and hyphens",
+      "System automatically recognizes and generates input fields",
+      "Supports intelligent type inference (text, email, number, etc.)"
+    ],
+    "smartFeatures": "🎯 Smart Features",
+    "smartItems": [
+      "Automatically generates friendly display names",
+      "Smart placeholder hints",
+      "Real-time preview functionality",
+      "One-click example data filling"
+    ],
+    "bestPractices": "💡 Best Practices",
+    "namingConvention": "Naming Convention",
+    "namingDescription": "Use descriptive variable names, like user_name instead of x",
+    "typeHints": "Type Hints",
+    "typeDescription": "Include type information in variable names, like email, age, content",
+    "clearStructure": "Clear Structure",
+    "structureDescription": "Group related variables and use clear contextual structure",
+    "customPlaceholder": "Enter prompt content with {{variableName}} syntax...",
+    "categories": {
+      "career": "Career Development",
+      "marketing": "Marketing",
+      "education": "Education & Training",
+      "development": "Development Tools"
+    },
+    "templates": {
+      "resume": {
+        "title": "Personal Resume Assistant",
+        "description": "Automatically generate professional resumes based on personal information"
+      },
+      "marketing": {
+        "title": "Product Marketing Copy",
+        "description": "Create compelling marketing copy for products"
+      },
+      "learning": {
+        "title": "Learning Plan Creation",
+        "description": "Create personalized learning plans based on individual circumstances"
+      },
+      "codeReview": {
+        "title": "Code Review Assistant",
+        "description": "Professional code quality review and improvement suggestions"
+      }
+    }
   },
   "privacyPolicy": {
     "title": "Privacy Policy",
+    "introductionTitle": "1. Introduction",
     "introductionContent": "Welcome to our service. We value your privacy and are committed to protecting your personal information. This Privacy Policy details how we collect, use, store, and protect your information. Please read the following carefully to understand our data processing practices.",
+    "collectionTitle": "2. Information Collection",
+    "collectionIntro": "We collect the following information:",
     "collectionItems": [
       "Information you actively provide (e.g., registration info, profile details)",
       "Information automatically collected when using the service (e.g., device info, log data)",
       "Information from third parties (e.g., when you log in using a third-party account)"
     ],
+    "usageTitle": "3. Information Use",
+    "usageIntro": "We use the collected information to:",
     "usageItems": [
       "Provide, maintain, and improve our services",
       "Process your requests and orders",
@@ -401,22 +503,30 @@
       "Prevent fraud and enhance security",
       "Conduct data analysis and research"
     ],
+    "sharingTitle": "4. Information Sharing",
+    "sharingIntro": "We do not sell your personal information. We may share your information only in the following circumstances:",
     "sharingItems": [
       "With your explicit consent",
       "With our service providers",
       "When required by law or for law enforcement purposes"
     ],
+    "securityTitle": "5. Information Security",
+    "securityIntro": "We take various security measures to protect your personal information:",
     "securityItems": [
       "Using encryption technology to protect data transmission",
       "Regularly updating security systems",
       "Strictly controlling data access permissions",
       "Conducting regular security audits"
     ],
+    "cookiesTitle": "6. Cookie Use",
+    "cookiesIntro": "We use cookies and similar technologies to provide a better service experience. These technologies help us:",
     "cookiesItems": [
       "Remember your login status",
       "Understand and save your preferences",
       "Analyze website traffic and usage"
     ],
+    "rightsTitle": "7. Your Rights",
+    "rightsIntro": "Regarding your personal information, you have the right to:",
     "rightsItems": [
       "Access and view your personal information",
       "Correct inaccurate information",
@@ -424,7 +534,10 @@
       "Object to or restrict information processing",
       "Data portability"
     ],
+    "updatesTitle": "8. Privacy Policy Updates",
     "updatesContent": "We may update this Privacy Policy from time to time. The updated policy will be posted on the website, and we will notify you of significant changes through appropriate means. Continued use of our services signifies your acceptance of the latest Privacy Policy.",
+    "contactTitle": "9. Contact Us",
+    "contactIntro": "If you have any questions or suggestions about this Privacy Policy, please contact us:",
     "contactItems": [
       "Email: ultrav0229@gmail.com"
     ],
@@ -432,12 +545,17 @@
   },
   "termsOfService": {
     "title": "Terms of Service",
+    "acceptanceTitle": "1. Acceptance of Agreement",
     "acceptanceContent": "Welcome to our service. By accessing or using our service, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our service.",
+    "serviceDescriptionTitle": "2. Service Description",
+    "serviceDescriptionIntro": "The services we provide include:",
     "serviceDescriptionItems": [
       "Creation, sharing, and use of AI prompts",
       "User community interaction and communication",
       "Use of related resources and tools"
     ],
+    "userResponsibilitiesTitle": "3. User Responsibilities",
+    "userResponsibilitiesIntro": "As a user, you agree to:",
     "userResponsibilitiesItems": [
       "Provide true and accurate information",
       "Protect account security and be responsible for account activities",
@@ -445,30 +563,41 @@
       "Respect the intellectual property rights of others",
       "Not post illegal, harmful, or inappropriate content"
     ],
+    "intellectualPropertyTitle": "4. Intellectual Property",
+    "intellectualPropertyIntro": "Ownership of content on the platform:",
     "intellectualPropertyItems": [
       "The intellectual property rights of the platform content and services belong to us",
       "Copyright of user-created content belongs to the user",
       "Users grant the platform the right to use and display their content",
       "Unauthorized copying or use of platform content is prohibited"
     ],
+    "serviceChangesTitle": "5. Service Changes and Termination",
+    "serviceChangesIntro": "We reserve the right to:",
     "serviceChangesItems": [
       "Modify or terminate any part of the service at any time",
       "Suspend or terminate user accounts for violating terms",
       "Change service fees (if applicable)",
       "Restrict the use of certain features"
     ],
+    "disclaimerTitle": "6. Disclaimer",
+    "disclaimerIntro": "The service is provided \"as is\". We:",
     "disclaimerItems": [
       "Do not guarantee that the service will be uninterrupted or error-free",
       "Are not responsible for losses incurred by users",
       "Are not responsible for third-party content",
       "Reserve the right to change the service"
     ],
+    "disputeResolutionTitle": "7. Dispute Resolution",
+    "disputeResolutionIntro": "Regarding dispute resolution:",
     "disputeResolutionItems": [
       "Applicable law is the law of the People's Republic of China",
       "Disputes shall be resolved through friendly negotiation",
       "If negotiation fails, submit to court for adjudication"
     ],
+    "termsModificationTitle": "8. Modification of Terms",
     "termsModificationContent": "We may update these Terms of Service from time to time. The updated terms will be posted on the website, and we will notify users of significant changes. Continued use of our service signifies your acceptance of the modified terms.",
+    "contactTitle": "9. Contact Information",
+    "contactIntro": "If you have any questions about these Terms of Service, please contact us:",
     "contactItems": [
       "Email: ultrav0229@gmail.com"
     ],
@@ -486,6 +615,7 @@
     "createSuccess": "Prompt created successfully",
     "createError": "Creation failed, please try again",
     "optimizeError": "Optimization failed",
+    "optimizeParsingError": "Error parsing response data:",
     "optimizeRetry": "Optimization failed, please try again",
     "title": "Prompt Library",
     "totalPrompts": "{count} prompts in total",
@@ -503,6 +633,7 @@
     "restoreSuccess": "Restored as new version v{version}",
     "restorePendingApproval": "Restore submitted for approval",
     "restoreError": "Failed to restore version",
+    "restoreAlreadyLatest": "This is already the latest version",
     "deleteConfirmTitle": "Confirm Deletion",
     "deleteConfirmDescription": "Are you sure you want to delete this prompt? This action cannot be undone.",
     "cancel": "Cancel",
@@ -522,6 +653,7 @@
     "variableTip": "💡 Tip: Use {{variableName}} syntax to create dynamic variables",
     "creating": "Creating...",
     "create": "Create",
+    "agentEntry": "Open AI Agent",
     "optimizeButton": "Optimize Prompt",
     "optimizePreviewTitle": "Optimization Result Preview",
     "optimizePlaceholder": "Generating optimized content...",
@@ -552,6 +684,7 @@
       "converting": "Converting...",
       "importTip": "Extraction sends the conversation to the configured Zhipu model. Remove sensitive information first; the original transcript is not saved in your library.",
       "footerHint": "Reopen Quick Start from your prompt library anytime.",
+      "importSuccess": "Draft generated from conversation. Review and create it.",
       "importError": "Import failed. Please check the conversation and try again.",
       "validationConversation": "Please paste at least 20 characters of conversation",
       "roles": [
@@ -599,6 +732,8 @@
     "errorTitleRequired": "Please enter a title",
     "errorContentRequired": "Please enter prompt content",
     "optimizeError": "Optimization failed",
+    "optimizeParsingError": "Error parsing response data:",
+    "optimizationErrorLog": "Optimization error:",
     "formTitleLabel": "Title",
     "formContentLabel": "Prompt Content",
     "formDescriptionLabel": "Description",
@@ -617,6 +752,7 @@
     "optimizePreviewTitle": "Optimization Result Preview",
     "optimizePlaceholder": "Generating optimized content...",
     "applyOptimization": "Apply Optimization Result",
+    "agentEntry": "Open AI Agent",
     "optimizeButton": "Optimize"
   },
   "promptDetailPage": {
@@ -649,6 +785,7 @@
     "restoreSuccess": "Restored as new version v{version}",
     "restorePendingApproval": "Restore submitted for approval",
     "restoreError": "Failed to restore version",
+    "restoreAlreadyLatest": "This is already the latest version",
     "restoreConfirmTitle": "Restore version",
     "restoreConfirmDescription": "Create a new latest version from v{version}. Existing history will be kept.",
     "restoreConfirm": "Restore",
@@ -660,6 +797,7 @@
     "descriptionPendingApproval": "Description change submitted for approval",
     "openInPlaygroundTooltip": "Open in Playground",
     "addTagTooltip": "Add Tag",
+    "newTagPlaceholder": "New tag...",
     "searchTagPlaceholder": "Search or create tag...",
     "createNewTag": "Create",
     "tagExists": "Tag Already Exists",
@@ -667,7 +805,64 @@
     "tagSaveSuccess": "Tag Added",
     "tagSaveSuccessDesc": "Tag added successfully to the prompt",
     "tagSaveErrorDesc": "Cannot add tag, please try again later",
-    "tagPendingApproval": "Tag change submitted for approval"
+    "tagPendingApproval": "Tag change submitted for approval",
+    "chatTest": {
+      "sendMessageErrorDefault": "Request failed, please check if the API Key is correct",
+      "sendMessageErrorPrefix": "Error: {errorMessage}",
+      "sendMessageErrorNetwork": "Request failed, please check if the API Key is correct and the network connection is normal",
+      "cardTitle": "Test",
+      "settingsApiKeyLabel": "API Key (OpenAI Compatible)",
+      "settingsUseDefaultKey": "Use Default Key",
+      "settingsUseCustomKey": "Use Custom Key",
+      "settingsApiKeyPlaceholder": "Enter your API Key",
+      "settingsModelPlaceholder": "Enter model name (e.g., gpt-3.5-turbo)",
+      "settingsBaseURLPlaceholder": "BaseURL Default: https://open.bigmodel.cn/api/paas/v4",
+      "settingsModelLabel": "Model",
+      "settingsBaseURLLabel": "BaseURL",
+      "settingsSelectModelLabel": "Select Model",
+      "settingsModelOptionDefault": "GLM-4-Flash (Free)",
+      "settingsParamsLabel": "Model Parameters",
+      "settingsParamTemperature": "Temperature",
+      "settingsParamMaxTokens": "Max Tokens",
+      "settingsParamTopP": "Top P",
+      "settingsTempTooltip": "Controls the randomness and creativity of the output. Higher values make the output more creative but potentially less accurate; lower values make it more conservative and deterministic.",
+      "settingsTokensTooltip": "Limits the maximum length of the model's response. One token is approximately 0.75 Chinese characters or 1.5 English letters.",
+      "settingsTopPTooltip": "Controls the diversity of vocabulary choices. Higher values broaden the selection range; lower values make choices more conservative. Works better in conjunction with Temperature.",
+      "settingsParamsDescription": "Adjust these parameters to control the length and creativity of the AI's responses",
+      "inputPlaceholder": "Enter message...",
+      "defaultPromptTitle": "Test",
+      "clearChatTooltip": "Clear chat history",
+      "settingsTooltip": "Settings",
+      "apiKeyLabel": "API Key",
+      "apiKeyTooltip": "Enter your API Key to use custom settings. Compatible with OpenAI format API.",
+      "useDefaultKeyButton": "Use Default Key",
+      "useCustomKeyButton": "Use Custom Key",
+      "modelLabel": "Model",
+      "modelPlaceholder": "Enter model name (e.g., gpt-3.5-turbo)",
+      "baseURLabel": "Base URL",
+      "baseURLPlaceholder": "BaseURL Default: https://open.bigmodel.cn/api/paas/v4",
+      "selectModelLabel": "Select Model",
+      "glm4FlashModelFree": "GLM-4-Flash (Free)",
+      "modelParametersLabel": "Model Parameters",
+      "modelParametersTooltip": "Adjust these parameters to control the length and creativity of AI responses.",
+      "temperatureLabel": "Temperature",
+      "temperatureTooltip": "Controls the randomness and creativity of the output. Higher values make responses more creative but potentially less accurate; lower values make responses more conservative and deterministic.",
+      "maxTokensLabel": "Max Tokens",
+      "maxTokensTooltip": "Limits the maximum length of the model's response. One token is approximately 0.75 Chinese characters or 1.5 English letters.",
+      "topPLabel": "Top P",
+      "topPTooltip": "Controls the diversity of word choice. Higher values broaden the selection range; lower values make the selection more conservative. Works better with Temperature.",
+      "startConversationTitle": "Start a conversation",
+      "startConversationDescription": "Enter your question, and the AI will respond based on the current prompt.",
+      "userLabel": "You",
+      "aiAssistantLabel": "AI Assistant",
+      "editMessageTooltip": "Edit message",
+      "cancelButton": "Cancel",
+      "saveAndResendButton": "Save and Resend",
+      "currentPromptPrefix": "Currently using",
+      "currentPromptSuffix": "prompt for conversation",
+      "defaultInputHint": "Enter message to start conversation",
+      "variablesRequiredError": "Please fill in all required variable fields before testing."
+    }
   },
   "promptDiffPage": {
     "title": "Version Diff Comparison",
@@ -694,10 +889,12 @@
     "backToList": "Back to Prompt List",
     "title": "Tag Management",
     "newTagButton": "New Tag",
+    "noTagsMessage": "No tags yet, click the top right corner to add a new tag",
     "publicTagsTitle": "Public Tags",
     "publicTagDescription": "Available to all users",
     "publicTagBadge": "Public",
     "privateTagsTitle": "My Tags",
+    "noPublicTags": "No public tags",
     "noPrivateTags": "No personal tags yet, click the top right to create",
     "privateTagBadge": "Personal",
     "teamTagsTitle": "Team Tags",
@@ -739,13 +936,16 @@
     "copyToWorkspaceButton": "Copy to My Workspace",
     "copyToWorkspaceButtonLoading": "Copying...",
     "copyToWorkspaceSuccess": "Copied to workspace",
-    "copyToWorkspaceError": "Copy failed, please try again"
+    "copyToWorkspaceError": "Copy failed, please try again",
+    "loginRequired": "Please login first"
   },
   "promptEditPage": {
     "createVersionSuccess": "New version created successfully!",
     "updateSuccess": "Prompt updated successfully!",
     "updateError": "Update failed, please try again",
     "optimizeError": "Optimization failed",
+    "optimizeParsingError": "Error parsing response data:",
+    "optimizeErrorLog": "Optimization error:",
     "optimizeRetry": "Optimization failed, please try again",
     "applyOptimizeSuccess": "Optimization result applied",
     "title": "Edit Prompt",
@@ -784,6 +984,7 @@
     "selectModelPlaceholder": "Select model",
     "modelLabel": "Model",
     "modelPlaceholder": "Enter model name (e.g., gpt-3.5-turbo)",
+    "baseURLabel": "Base URL",
     "baseURLPlaceholder": "https://api.example.com/v1",
     "selectModelLabel": "Select Model",
     "glm4FlashModelFree": "GLM-4-Flash (Free)",
@@ -855,7 +1056,9 @@
       "submitFailed": "Submission Failed",
       "reviewSuccess": "Review Completed",
       "reviewFailed": "Review Failed",
-      "deleteSuccess": "Deleted Successfully"
+      "deleteSuccess": "Deleted Successfully",
+      "deleteFailed": "Delete Failed",
+      "networkError": "Network error, please try again"
     },
     "pagination": {
       "previous": "Previous",
@@ -869,10 +1072,14 @@
     "title": "GPT Image 2 Prompts",
     "description": "A curated GPT Image 2 gallery collected from source pages. Browse sample images and full prompts, then quickly filter, reuse, rewrite, and import to your prompt library.",
     "featuredSample": "Featured sample",
+    "searchSrOnly": "Search prompts",
     "searchPlaceholder": "Search title, category, or prompt",
+    "previewAriaLabel": "Preview {title}",
+    "sourcePrefix": "Source: ",
     "metrics": {
       "cases": "Cases",
-      "categories": "Categories"
+      "categories": "Categories",
+      "sourcePages": "Source Pages"
     },
     "filters": {
       "all": "All",
@@ -896,7 +1103,9 @@
     "toasts": {
       "importSuccessTitle": "Import successful",
       "importSuccessDescription": "Prompt imported to your prompt library",
-      "importErrorTitle": "Import failed"
+      "approvalRequiredDescription": "Approval request submitted",
+      "importErrorTitle": "Import failed",
+      "importErrorDescription": "Import failed. Please try again later."
     },
     "emptyState": {
       "title": "No matching prompts",
@@ -921,22 +1130,27 @@
       "noContributionsDefault": "No contribution records currently",
       "queueCleared": "Queue cleared",
       "queuePending": "{count} pending review",
+      "loadingStats": "Loading statistics...",
       "status": {
         "pending": "Pending",
         "approved": "Approved",
         "rejected": "Rejected"
       },
+      "statusLabel": "Status",
       "percentOfTotal": "{percent}% of total",
       "category": "Category",
+      "submittedAt": "Submitted At",
       "viewDetails": "View Details",
       "viewFullDetails": "View Full Details",
       "delete": "Delete",
       "deleteConfirm": "Are you sure you want to delete this contribution? This action cannot be undone.",
+      "contributor": "Contributor",
       "contributorInfo": "Contributor Information",
       "anonymous": "Anonymous",
       "today": "Today",
       "yesterday": "Yesterday",
       "daysAgo": "{days} days ago",
+      "reviewWorkbench": "Review Workbench",
       "refreshData": "Refresh Data",
       "refreshTooltip": "Fetch latest statistics and list",
       "quickFilter": "Quick Filter",
@@ -952,6 +1166,7 @@
       "noContent": "(No content)",
       "submitter": "Submitter",
       "submitTime": "Submit Time",
+      "reviewTime": "Review Time",
       "reviewer": "Reviewer",
       "reviewNotes": "Review Notes (Optional)",
       "reviewNotesPlaceholder": "Add review comments or notes...",
@@ -967,6 +1182,8 @@
       "reviewFailed": "Review failed",
       "reviewFailedRetry": "Operation failed, please try again",
       "deleteSuccess": "Deleted successfully",
+      "deleteFailed": "Delete failed",
+      "networkError": "Network error, please try again",
       "loadError": "Error",
       "loadErrorDesc": "Failed to load contribution list",
       "reviewedAt": "Review Time",
@@ -976,18 +1193,25 @@
       "modal": {
         "title": "Contribution Details",
         "description": "View detailed content and conduct review",
+        "titleLabel": "Title",
         "categoryLabel": "Role/Category",
+        "contentLabel": "Prompt Content",
         "currentStatus": "Current Status",
         "adminNotes": "Admin Notes",
         "adminNotesPlaceholder": "Add review notes...",
+        "approveAndPublish": "Approve and Publish",
+        "approveOnly": "Approve Only",
         "reject": "Reject"
       },
       "toast": {
         "reviewSuccess": "Review Completed",
         "reviewFailed": "Review Failed",
         "deleteSuccess": "Deleted Successfully",
+        "deleteFailed": "Delete Failed",
+        "networkError": "Network error, please try again",
         "approved": "approved",
-        "rejected": "rejected"
+        "rejected": "rejected",
+        "andPublished": " and published to public library"
       },
       "detailPage": {
         "backToList": "Back to List",
@@ -1028,8 +1252,10 @@
     "noInvites": "No new team invitations currently",
     "noInvitesDesc": "Invitations will appear here when received",
     "refresh": "Refresh",
+    "refreshList": "Refresh List",
     "loading": "Loading...",
     "acceptInvite": "Accept Invitation",
+    "accepting": "Processing...",
     "roleAdmin": "Admin",
     "roleMember": "Member",
     "invitedAt": "Invited At",
@@ -1047,6 +1273,8 @@
     "teamNamePlaceholder": "e.g., Product Development Team",
     "descriptionLabel": "Team Description (Optional)",
     "descriptionPlaceholder": "Write a brief introduction for the team",
+    "personalSpaceLabel": "Set as Personal Space",
+    "personalSpaceDescription": "Personal space can only be used by yourself, does not support inviting members.",
     "cancel": "Cancel",
     "create": "Create Team",
     "limitReachedTitle": "Cannot Create Team",
@@ -1119,10 +1347,13 @@
       "confirm": "Confirm Leave"
     },
     "acceptInvite": "Accept Invitation",
+    "declineInvite": "Decline Invitation",
     "removeMember": "Remove Member",
+    "changeRole": "Change Role",
     "member": "Member",
     "admin": "Admin",
     "ownerRole": "Owner",
+    "pendingMember": "Pending Member",
     "inviteSent": "Invitation sent",
     "memberUpdated": "Member information updated",
     "memberRemoved": "Member removed",
@@ -1164,7 +1395,9 @@
   },
   "pagination": {
     "total": "Total {total} items",
+    "itemsPerPage": "Items per page",
     "items": "items",
+    "goTo": "Go to",
     "page": "page"
   },
   "favorites": {
@@ -1185,6 +1418,7 @@
     "promptTemplate": "Prompt Template",
     "promptTemplateDescription": "Same editing experience as the prompt detail page with quick imports from your library.",
     "promptTemplatePlaceholder": "Enter your prompt template here...\n\nExample:\nWrite a {{tone}} email to {{recipient}} about {{topic}}.",
+    "promptTemplateHint": "Use {{variableName}} syntax for dynamic variables",
     "templateSource": "Template Source",
     "importFromPrompts": "Import from Prompts",
     "apiSettings": "API Settings",
@@ -1228,6 +1462,7 @@
     "apiEndpoint": "API Endpoint",
     "apiKey": "API Key",
     "apiKeyPlaceholder": "sk-...",
+    "apiKeyHint": "Your API key is not stored on our servers",
     "model": "Model",
     "modelParameters": "Model Parameters",
     "temperature": "Temperature",
@@ -1249,6 +1484,7 @@
     "results": "Results",
     "resultComparisonTitle": "Result Comparison",
     "resultComparisonDescription": "Inspect resolved prompts, completions, timing, and usage for every test case.",
+    "runAllTests": "Run All Tests",
     "running": "Running",
     "reset": "Reset",
     "resolvedPrompt": "Resolved Prompt",
@@ -1269,6 +1505,7 @@
     "completedCount": "{count} completed",
     "finishedRunning": "Finished running {count} test case(s)",
     "errorPromptRequired": "Please enter a prompt template",
+    "errorApiRequired": "Please configure API settings",
     "errorApiKeyRequired": "Please provide an API key or enable a stored credential",
     "resetComplete": "Playground has been reset",
     "importDialogTitle": "Import from Prompt Library",
@@ -1289,6 +1526,45 @@
     "userPromptPlaceholder": "Enter user message...",
     "importButton": "Import",
     "versions": "versions"
+  },
+  "agent": {
+    "welcome": {
+      "title": "Decant",
+      "subtitle": "SOTA Prompt Optimization Agent",
+      "description": "Your intelligent assistant for crafting, optimizing, and refining AI prompts.",
+      "suggestions": {
+        "creativeContent": "Xiaohongshu Post Generator",
+        "codingAssistant": "React Frontend Engineer",
+        "dataAnalysis": "Data Analyst",
+        "onlineEducation": "Everything Explainer"
+      }
+    },
+    "promptLibrary": {
+      "buttonTitle": "Import from Prompt Library",
+      "buttonSubtitle": "Choose a prompt from your library to get started",
+      "title": "Import from Prompt Library",
+      "subtitle": "Select a prompt to start your conversation",
+      "searchPlaceholder": "Search prompts...",
+      "allTags": "All",
+      "loading": "Loading...",
+      "noResults": "No prompts found",
+      "empty": "No prompts yet. Create one first!",
+      "usePrompt": "Use"
+    },
+    "chat": {
+      "inputPlaceholder": "Message Decant Agent...",
+      "keyboardHint": "Press Enter to send, Shift+Enter for new line",
+      "clearConversation": "Clear conversation",
+      "thinking": "Thinking...",
+      "you": "You",
+      "agentName": "Decant Agent",
+      "copied": "Copied to clipboard",
+      "copyFailed": "Failed to copy",
+      "editResend": "Edit and resend",
+      "copy": "Copy",
+      "cancelEdit": "Cancel",
+      "confirmResend": "Resend"
+    }
   },
   "cli": {
     "badge": "Developer Tools",

@@ -2,12 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { Variable } from 'lucide-react';
+import { Variable, AlertCircle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { analyzePromptVariables } from '@/lib/promptVariables';
+import { analyzePromptVariables, validateVariableValue } from '@/lib/promptVariables';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 const MotionDiv = dynamic(() => import('framer-motion').then((mod) => mod.motion.div), {
@@ -19,10 +19,11 @@ export default function VariableInputs({ content, onVariablesChange, className =
   const { t } = useLanguage();
   const [variableData, setVariableData] = useState(null);
   const [variableValues, setVariableValues] = useState({});
+  const [touched, setTouched] = useState({});
 
   useEffect(() => {
-    if (!content) return;
     const data = analyzePromptVariables(content);
+    setTouched({});
     setVariableData(data);
     if (!data.hasVariables) {
       setVariableValues({});
@@ -52,11 +53,19 @@ export default function VariableInputs({ content, onVariablesChange, className =
       </div>
       <div className="grid gap-3">
         {variableData.variables.map((variable) => {
+          const result = touched[variable.name]
+            ? validateVariableValue(variable.name, variableValues[variable.name] || '', variable.type)
+            : { isValid: true };
+          const error = result.isValid ? null : result.error;
           const props = {
             id: variable.name,
             value: variableValues[variable.name] || '',
             onChange: (e) => setVariableValues((prev) => ({ ...prev, [variable.name]: e.target.value })),
             placeholder: variable.placeholder,
+            onBlur: () => setTouched((prev) => ({ ...prev, [variable.name]: true })),
+            'aria-invalid': Boolean(error),
+            'aria-describedby': error ? `${variable.name}-error` : undefined,
+            className: error ? 'border-red-500 focus-visible:ring-red-500' : undefined,
           };
           return (
             <MotionDiv key={variable.name} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
@@ -68,6 +77,7 @@ export default function VariableInputs({ content, onVariablesChange, className =
               {variable.type === 'textarea'
                 ? <Textarea rows={3} {...props} />
                 : <Input type={variable.type} {...props} />}
+              {error && <p id={`${variable.name}-error`} role="alert" className="flex items-center gap-1 text-sm text-red-600 dark:text-red-300"><AlertCircle className="size-4" />{error}</p>}
             </MotionDiv>
           );
         })}
