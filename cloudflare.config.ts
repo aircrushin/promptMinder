@@ -13,6 +13,7 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      VINEXT_KV_CACHE: bindings.kv(),
       // Runtime Worker secrets. Values are set with `cf secrets` / the dashboard,
       // never committed. NEXT_PUBLIC_* client values are inlined at build time.
       ADMIN_EMAILS: bindings.secret(),
