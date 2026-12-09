@@ -1,6 +1,8 @@
 import { desc, eq } from 'drizzle-orm';
+import { unstable_cache } from 'next/cache';
 import { prompts } from '@/drizzle/schema/index.js';
 import { db } from '@/lib/db.js';
+import { CACHE_TAGS } from '@/lib/cache-utils.js';
 import { PREMIUM_COLLECTION } from '@/lib/premium-skills-data.js';
 
 /**
@@ -17,6 +19,42 @@ import { PREMIUM_COLLECTION } from '@/lib/premium-skills-data.js';
  */
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.prompt-minder.com';
+const SITEMAP_REVALIDATE_SECONDS = 86400;
+
+const getCachedSharedPromptsForSitemap = unstable_cache(
+  async () => {
+    const sharedPrompts = await db
+      .select({
+        id: prompts.id,
+        createdAt: prompts.createdAt,
+        updatedAt: prompts.updatedAt,
+      })
+      .from(prompts)
+      .where(eq(prompts.isPublic, true))
+      .orderBy(desc(prompts.updatedAt))
+      .limit(500);
+
+    return sharedPrompts.map((prompt) => {
+      const updatedDate = prompt.updatedAt || prompt.createdAt;
+      const updatedAt =
+        updatedDate instanceof Date
+          ? updatedDate.toISOString()
+          : updatedDate
+            ? String(updatedDate)
+            : null;
+
+      return {
+        id: prompt.id,
+        updatedAt,
+      };
+    });
+  },
+  ['sitemap-shared-prompts'],
+  {
+    revalidate: SITEMAP_REVALIDATE_SECONDS,
+    tags: [CACHE_TAGS.SHARED_PROMPTS],
+  }
+);
 
 export default async function sitemap() {
   const now = new Date().toISOString();
@@ -111,24 +149,17 @@ export default async function sitemap() {
   const dynamicRoutes = [];
 
   try {
-    const sharedPrompts = await db
-      .select({
-        id: prompts.id,
-        createdAt: prompts.createdAt,
-        updatedAt: prompts.updatedAt,
-      })
-      .from(prompts)
-      .where(eq(prompts.isPublic, true))
-      .orderBy(desc(prompts.updatedAt))
-      .limit(500);
+    const sharedPrompts = await getCachedSharedPromptsForSitemap();
 
     for (const prompt of sharedPrompts) {
-      const updatedDate = prompt.updatedAt || prompt.createdAt;
-      const daysSinceUpdate = Math.floor((Date.now() - updatedDate.getTime()) / (1000 * 60 * 60 * 24));
+      const updatedMs = prompt.updatedAt ? Date.parse(prompt.updatedAt) : Number.NaN;
+      const daysSinceUpdate = Number.isNaN(updatedMs)
+        ? 30
+        : Math.floor((Date.now() - updatedMs) / (1000 * 60 * 60 * 24));
 
       dynamicRoutes.push({
         url: `${BASE_URL}/share/${prompt.id}`,
-        lastModified: updatedDate,
+        lastModified: prompt.updatedAt || now,
         changeFrequency: 'weekly',
         priority: daysSinceUpdate < 7 ? 0.8 : daysSinceUpdate < 30 ? 0.7 : 0.6,
       });
