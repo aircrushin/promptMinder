@@ -17,27 +17,7 @@ export default function CreateTeamPage() {
   const { toast } = useToast();
   const { refresh, teams } = useTeam();
   const { t } = useLanguage();
-
-  // 提供默认翻译对象作为后备
-  const safeT = t || {
-    createTeamPage: {
-      nameRequired: "请输入团队名称",
-      createSuccess: "团队创建成功",
-      createError: "创建团队失败",
-      backToTeams: "返回团队管理",
-      title: "创建新团队",
-      subtitle: "创建一个新的团队来协作管理提示词",
-      teamNameLabel: "团队名称",
-      teamNamePlaceholder: "请输入团队名称",
-      descriptionLabel: "团队描述",
-      descriptionPlaceholder: "请输入团队描述（可选）",
-      cancel: "取消",
-      creating: "创建中...",
-      create: "创建团队",
-      limitReachedTitle: "无法创建团队",
-      limitReachedDesc: "您已达到创建团队的数量上限（最多2个）。请先删除现有团队或联系管理员。"
-    }
-  };
+  const safeT = t;
   const [form, setForm] = useState({
     name: "",
     description: "",

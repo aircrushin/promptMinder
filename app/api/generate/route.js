@@ -1,5 +1,6 @@
+import { NextResponse } from 'next/server';
 import { requireUserId } from '@/lib/auth';
-import { ApiError } from '@/lib/api-error';
+import { handleApiError } from '@/lib/handle-api-error';
 
 const ZHIPU_API_URL = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
 
@@ -75,22 +76,12 @@ export async function POST(req) {
   try {
     await requireUserId(req);
     const { text } = await req.json();
-
     const apiKey = process.env.ZHIPUAI_API_KEY || process.env.ZHIPU_API_KEY;
-
-    if (!apiKey) {
-      return new Response(
-        JSON.stringify({ error: "ZHIPUAI_API_KEY or ZHIPU_API_KEY not configured" }),
-        { status: 500, headers: { "Content-Type": "application/json" } }
-      );
-    }
+    if (!apiKey) return NextResponse.json({ error: 'ZHIPUAI_API_KEY or ZHIPU_API_KEY not configured' }, { status: 500 });
 
     const res = await fetch(ZHIPU_API_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: 'glm-4.7-flash',
         messages: [
@@ -104,38 +95,14 @@ export async function POST(req) {
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      console.error('ZhipuAI generate error:', err);
-      return new Response(
-        JSON.stringify({ error: 'Upstream API error' }),
-        { status: 502, headers: { 'Content-Type': 'application/json' } }
-      );
+      console.error('ZhipuAI generate error:', await res.text());
+      return NextResponse.json({ error: 'Upstream API error' }, { status: 502 });
     }
 
     return new Response(res.body, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      },
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
     });
   } catch (error) {
-    if (error instanceof ApiError) {
-      return new Response(JSON.stringify({ error: error.message }), {
-        status: error.status || 500,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    console.error("Error in generate route:", error);
-    return new Response(
-      JSON.stringify({
-        error: "Internal Server Error",
-        details: error instanceof Error ? error.message : "Unknown error",
-      }),
-      {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+    return handleApiError(error, 'Internal Server Error');
   }
 }

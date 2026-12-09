@@ -15,14 +15,6 @@ import {
 } from '@/lib/prompt-workflow.js'
 import { CACHE_TAGS, safeRevalidateTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
-async function getPromptId(paramsPromise) {
-  const { id } = await paramsPromise
-  if (!id) {
-    throw new Error('Prompt id missing in route params')
-  }
-  return id
-}
-
 function isCreator(prompt, userId) {
   return prompt.created_by === userId || prompt.user_id === userId
 }
@@ -31,31 +23,34 @@ function ensureManagerPermission(membership) {
   return membership && [TEAM_ROLES.ADMIN, TEAM_ROLES.OWNER].includes(membership.role)
 }
 
+async function loadPromptContext(request, paramsPromise, selectFields) {
+  const { id } = await paramsPromise
+  if (!id) throw new Error('Prompt id missing in route params')
+  const userId = await requireUserId(request)
+  const { teamId, db, teamService } = await resolveTeamContext(request, userId, {
+    requireMembership: false,
+    allowMissingTeam: true,
+  })
+  const membership = teamId ? await teamService.requireMembership(teamId, userId) : null
+  const query = selectFields ? db.select(selectFields) : db.select()
+  const rows = await query
+    .from(prompts)
+    .where(and(eq(prompts.id, id), buildPromptAccessScope({ teamId, userId })))
+    .limit(1)
+  const prompt = rows[0] ? toSnakeCase(rows[0]) : null
+  return { id, userId, teamId, db, membership, prompt }
+}
+
+function buildPromptMutationWhere(id, prompt) {
+  const conditions = [eq(prompts.id, id)]
+  if (prompt.team_id) conditions.push(eq(prompts.teamId, prompt.team_id))
+  return and(...conditions)
+}
+
 export async function GET(request, { params }) {
   try {
-    const id = await getPromptId(params)
-    const userId = await requireUserId(request)
-    const { teamId, db, teamService } = await resolveTeamContext(request, userId, {
-      requireMembership: false,
-      allowMissingTeam: true,
-    })
-
-    let membership = null
-    if (teamId) {
-      membership = await teamService.requireMembership(teamId, userId)
-    }
-
-    const rows = await db
-      .select()
-      .from(prompts)
-      .where(and(eq(prompts.id, id), buildPromptAccessScope({ teamId, userId })))
-      .limit(1)
-    const prompt = rows[0] ? toSnakeCase(rows[0]) : null
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
-    }
-
+    const { prompt } = await loadPromptContext(request, params)
+    if (!prompt) return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
     return NextResponse.json(prompt, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     return handleApiError(error, 'Unable to load prompt')
@@ -64,36 +59,16 @@ export async function GET(request, { params }) {
 
 export async function POST(request, { params }) {
   try {
-    const id = await getPromptId(params)
-    const userId = await requireUserId(request)
-    const { teamId, db, teamService } = await resolveTeamContext(request, userId, {
-      requireMembership: false,
-      allowMissingTeam: true,
-    })
+    const { id, userId, teamId, db, membership, prompt } = await loadPromptContext(request, params)
+    if (!prompt) return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
 
-    let membership = null
-    if (teamId) {
-      membership = await teamService.requireMembership(teamId, userId)
-    }
-
-    const rows = await db
-      .select()
-      .from(prompts)
-      .where(and(eq(prompts.id, id), buildPromptAccessScope({ teamId, userId })))
-      .limit(1)
-    const prompt = rows[0] ? toSnakeCase(rows[0]) : null
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
-    }
-
-    const payload = await request.json();
-    const approvalEnabled = teamId && await isTeamApprovalEnabled(db, teamId);
+    const payload = await request.json()
+    const approvalEnabled = teamId && await isTeamApprovalEnabled(db, teamId)
     if (!isCreator(prompt, userId) && !ensureManagerPermission(membership)
       && !(approvalEnabled && prompt.skill_package)) {
-      return NextResponse.json({ error: 'Only the creator or team managers can update this prompt' }, { status: 403 });
+      return NextResponse.json({ error: 'Only the creator or team managers can update this prompt' }, { status: 403 })
     }
-    const proposal = await prepareSkillVersion(db, payload, prompt, { teamId, userId });
+    const proposal = await prepareSkillVersion(db, payload, prompt, { teamId, userId })
     if (approvalEnabled) {
       const changeRequest = await createChangeRequest(db, {
         teamId,
@@ -103,22 +78,17 @@ export async function POST(request, { params }) {
         submitterUserId: userId,
         proposal,
       })
-
-      return NextResponse.json({
-        mode: 'approval_required',
-        change_request: changeRequest,
-      })
+      return NextResponse.json({ mode: 'approval_required', change_request: changeRequest })
     }
 
     if (proposal.skill_package) {
       const published = await createPromptDirect(db, {
         teamId, userId, lineageId: prompt.lineage_id, data: { ...proposal, is_public: false },
-      });
-      return NextResponse.json({ mode: 'version_created', prompt: published }, { status: 201 });
+      })
+      return NextResponse.json({ mode: 'version_created', prompt: published }, { status: 201 })
     }
 
     const updateData = { updatedAt: new Date() }
-
     if (payload.title !== undefined) updateData.title = payload.title
     if (payload.content !== undefined) updateData.content = payload.content
     if (payload.description !== undefined) updateData.description = payload.description
@@ -134,12 +104,7 @@ export async function POST(request, { params }) {
       return NextResponse.json({ message: 'No changes supplied' })
     }
 
-    const updateConditions = [eq(prompts.id, id)]
-    if (prompt.team_id) {
-      updateConditions.push(eq(prompts.teamId, prompt.team_id))
-    }
-
-    await db.update(prompts).set(updateData).where(and(...updateConditions))
+    await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
     if (prompt.is_public || updateData.isPublic !== undefined) {
       safeRevalidateTag(sharedPromptTag(id))
       safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
@@ -153,40 +118,18 @@ export async function POST(request, { params }) {
 
 export async function DELETE(request, { params }) {
   try {
-    const id = await getPromptId(params)
-    const userId = await requireUserId(request)
-    const { teamId, db, teamService } = await resolveTeamContext(request, userId, {
-      requireMembership: false,
-      allowMissingTeam: true,
+    const { id, userId, db, membership, prompt } = await loadPromptContext(request, params, {
+      id: prompts.id,
+      createdBy: prompts.createdBy,
+      userId: prompts.userId,
+      teamId: prompts.teamId,
     })
-
-    let membership = null
-    if (teamId) {
-      membership = await teamService.requireMembership(teamId, userId)
-    }
-
-    const rows = await db
-      .select({ id: prompts.id, createdBy: prompts.createdBy, userId: prompts.userId, teamId: prompts.teamId })
-      .from(prompts)
-      .where(and(eq(prompts.id, id), buildPromptAccessScope({ teamId, userId })))
-      .limit(1)
-    const prompt = rows[0] ? toSnakeCase(rows[0]) : null
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
-    }
-
-    const canDelete = isCreator(prompt, userId) || ensureManagerPermission(membership)
-    if (!canDelete) {
+    if (!prompt) return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
+    if (!isCreator(prompt, userId) && !ensureManagerPermission(membership)) {
       return NextResponse.json({ error: 'Only the creator or team managers can delete this prompt' }, { status: 403 })
     }
 
-    const deleteConditions = [eq(prompts.id, id)]
-    if (prompt.team_id) {
-      deleteConditions.push(eq(prompts.teamId, prompt.team_id))
-    }
-
-    await db.delete(prompts).where(and(...deleteConditions))
+    await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
     safeRevalidateTag(sharedPromptTag(id))
     safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
 
