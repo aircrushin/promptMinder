@@ -1,8 +1,44 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db.js'
 import { auth } from '@clerk/nextjs/server'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { publicPrompts, promptLikes } from '@/drizzle/schema/index.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export async function GET(request) {
+    try {
+        const { userId } = await auth()
+        if (!userId) {
+            return NextResponse.json({ likedIds: [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+        }
+
+        const { searchParams } = new URL(request.url)
+        const rawIds = (searchParams.get('promptIds') || '')
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => UUID_REGEX.test(id))
+        const promptIds = [...new Set(rawIds)].slice(0, 100)
+
+        if (promptIds.length === 0) {
+            return NextResponse.json({ likedIds: [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+        }
+
+        const likesData = await db
+            .select({ promptId: promptLikes.promptId })
+            .from(promptLikes)
+            .where(and(eq(promptLikes.userId, userId), inArray(promptLikes.promptId, promptIds)))
+
+        return NextResponse.json(
+            { likedIds: likesData.map((item) => item.promptId) },
+            { headers: { 'Cache-Control': 'private, no-store' } }
+        )
+    } catch (error) {
+        console.error('Error loading liked prompts:', error)
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    }
+}
 
 export async function POST(request) {
     try {
@@ -35,6 +71,8 @@ export async function POST(request) {
             })
             .where(eq(publicPrompts.id, promptId))
             .returning({ likes: publicPrompts.likes })
+
+        safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
 
         return NextResponse.json({
             success: true,
@@ -80,6 +118,8 @@ export async function DELETE(request) {
             })
             .where(eq(publicPrompts.id, promptId))
             .returning({ likes: publicPrompts.likes })
+
+        safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
 
         return NextResponse.json({
             success: true,

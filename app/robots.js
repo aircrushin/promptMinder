@@ -14,6 +14,7 @@ export default function robots() {
         disallow: [
           '/api/',
           '/admin/',
+          '/notifications/',
           '/sign-in/',
           '/sign-up/',
           '/_next/',
@@ -39,7 +40,6 @@ export default function robots() {
           '/',
           '/public',
           '/share/',
-          '/prompts/',
           '/settings/mcp/docs',
         ],
         disallow: [
@@ -151,19 +151,14 @@ export default function robots() {
           '/admin/',
         ],
       },
-      // Common Crawl (用于许多AI训练)
+      // 屏蔽高频离线训练爬虫，避免反复唤醒数据库
       {
         userAgent: 'CCBot',
-        allow: [
-          '/',
-          '/public',
-          '/share/',
-          '/settings/mcp/docs',
-        ],
-        disallow: [
-          '/api/',
-          '/admin/',
-        ],
+        disallow: '/',
+      },
+      {
+        userAgent: 'Bytespider',
+        disallow: '/',
       },
       // You.com AI
       {

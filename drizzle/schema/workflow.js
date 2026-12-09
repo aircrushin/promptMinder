@@ -148,6 +148,10 @@ export const inAppNotifications = pgTable(
     index('idx_in_app_notifications_team_id').on(table.teamId),
     index('idx_in_app_notifications_is_read').on(table.isRead),
     index('idx_in_app_notifications_created_at').on(table.createdAt.desc()),
+    index('idx_in_app_notifications_user_created_at').on(table.userId, table.createdAt.desc()),
+    index('idx_in_app_notifications_user_unread')
+      .on(table.userId, table.createdAt.desc())
+      .where(sql`${table.isRead} = false`),
   ]
 )
 

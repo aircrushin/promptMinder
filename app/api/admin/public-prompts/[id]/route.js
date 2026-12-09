@@ -5,6 +5,7 @@ import { publicPrompts } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
 import { requireAdmin } from '@/lib/admin-auth.js'
 import { handleApiError } from '@/lib/handle-api-error.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
 
 export async function GET(request, { params }) {
   try {
@@ -54,6 +55,7 @@ export async function PATCH(request, { params }) {
       return NextResponse.json({ error: '提示词不存在' }, { status: 404 })
     }
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
     return NextResponse.json(toSnakeCase(result[0]))
   } catch (error) {
     return handleApiError(error, 'Unable to update public prompt')
@@ -68,6 +70,7 @@ export async function DELETE(request, { params }) {
 
     await db.delete(publicPrompts).where(eq(publicPrompts.id, id))
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS)
     return NextResponse.json({ success: true, message: '提示词已删除' })
   } catch (error) {
     return handleApiError(error, 'Unable to delete public prompt')

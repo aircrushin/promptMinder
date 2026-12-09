@@ -24,10 +24,8 @@ import {
   writeUnreadCountCache,
 } from '@/lib/notification-unread-sync';
 
-const NOTIFICATION_ACTIVE_POLL_INTERVAL_MS = 120000;
-const NOTIFICATION_QUIET_POLL_INTERVAL_MS = 600000;
-const NOTIFICATION_CACHE_TTL_MS = 300000;
-const NOTIFICATION_MAX_ERROR_BACKOFF_MS = 1800000;
+const NOTIFICATION_CACHE_TTL_MS = 15 * 60 * 1000;
+const NOTIFICATION_ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -36,78 +34,35 @@ export default function Navbar() {
   const { isSignedIn } = useUser();
   const [unreadCount, setUnreadCount] = useState(0);
   const inFlightRef = useRef(null);
-  const timerRef = useRef(null);
-  const unreadCountRef = useRef(0);
-  const errorBackoffRef = useRef(0);
-
-  useEffect(() => {
-    const checkAuth = async () => {
-      const hasAuthToken = document.cookie.includes('authToken=');
-      if (!hasAuthToken) {
-        return;
-      }
-    };
-    checkAuth();
-  }, []);
-
-  useEffect(() => {
-    unreadCountRef.current = unreadCount;
-  }, [unreadCount]);
+  const errorRetryAtRef = useRef(0);
 
   useEffect(() => {
     if (!isSignedIn) {
       setUnreadCount(0);
       writeUnreadCountCache(0);
       inFlightRef.current = null;
-      errorBackoffRef.current = 0;
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      errorRetryAtRef.current = 0;
       return;
     }
 
     let active = true;
-    const disableBackgroundPolling = pathname?.startsWith('/notifications');
-
-    const clearNextTimer = () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-
-    const scheduleNext = () => {
-      clearNextTimer();
-      if (disableBackgroundPolling) return;
-
-      const baseInterval = unreadCountRef.current > 0
-        ? NOTIFICATION_ACTIVE_POLL_INTERVAL_MS
-        : NOTIFICATION_QUIET_POLL_INTERVAL_MS;
-      const penalty = errorBackoffRef.current || 0;
-      const delay = Math.max(baseInterval, penalty);
-
-      timerRef.current = setTimeout(() => {
-        loadUnreadCount();
-      }, delay);
-    };
+    const isNotificationsPage = pathname?.startsWith('/notifications');
 
     const loadUnreadCount = async ({ force = false } = {}) => {
       if (!active) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        scheduleNext();
         return;
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        scheduleNext();
+        return;
+      }
+      if (!force && errorRetryAtRef.current > Date.now()) {
         return;
       }
 
       const cached = readUnreadCountCache();
       if (!force && isUnreadCountCacheFresh(NOTIFICATION_CACHE_TTL_MS) && cached) {
         setUnreadCount(cached.count);
-        unreadCountRef.current = cached.count;
-        scheduleNext();
         return;
       }
 
@@ -116,35 +71,34 @@ export default function Navbar() {
       }
 
       try {
-        inFlightRef.current = fetch('/api/notifications?unread_only=true&page=1&limit=1');
+        inFlightRef.current = fetch('/api/notifications?count_only=true');
         const response = await inFlightRef.current;
-        if (!response.ok) return;
+        if (!response.ok) {
+          errorRetryAtRef.current = Date.now() + NOTIFICATION_ERROR_COOLDOWN_MS;
+          return;
+        }
         const payload = await response.json();
         if (active) {
           const nextCount = payload?.unread_count || 0;
           setUnreadCount(nextCount);
-          unreadCountRef.current = nextCount;
           writeUnreadCountCache(nextCount);
-          errorBackoffRef.current = 0;
+          errorRetryAtRef.current = 0;
         }
       } catch (error) {
         console.error('Failed to load unread notifications:', error);
-        errorBackoffRef.current = errorBackoffRef.current
-          ? Math.min(errorBackoffRef.current * 2, NOTIFICATION_MAX_ERROR_BACKOFF_MS)
-          : NOTIFICATION_QUIET_POLL_INTERVAL_MS;
+        errorRetryAtRef.current = Date.now() + NOTIFICATION_ERROR_COOLDOWN_MS;
       } finally {
         inFlightRef.current = null;
-        scheduleNext();
       }
     };
 
     const cached = readUnreadCountCache();
     if (cached) {
       setUnreadCount(cached.count);
-      unreadCountRef.current = cached.count;
     }
 
-    if (!disableBackgroundPolling) {
+    // 仅在首次进入非通知页、切回前台且缓存超 15 分钟时按需刷新，避免后台定时轮询阻止数据库休眠
+    if (!isNotificationsPage) {
       loadUnreadCount();
     }
 
@@ -166,9 +120,7 @@ export default function Navbar() {
       const nextCount = event?.detail?.count;
       if (typeof nextCount !== 'number') return;
       setUnreadCount(nextCount);
-      unreadCountRef.current = nextCount;
-      errorBackoffRef.current = 0;
-      scheduleNext();
+      errorRetryAtRef.current = 0;
     };
 
     const handleStorageChange = (event) => {
@@ -177,15 +129,13 @@ export default function Navbar() {
         const parsed = JSON.parse(event.newValue);
         if (typeof parsed?.count !== 'number') return;
         setUnreadCount(parsed.count);
-        unreadCountRef.current = parsed.count;
-        errorBackoffRef.current = 0;
-        scheduleNext();
+        errorRetryAtRef.current = 0;
       } catch {
         // Ignore invalid values
       }
     };
 
-    if (!disableBackgroundPolling) {
+    if (!isNotificationsPage) {
       window.addEventListener('focus', handleFocus);
       document.addEventListener('visibilitychange', handleVisibilityChange);
       window.addEventListener('online', handleOnline);
@@ -195,8 +145,7 @@ export default function Navbar() {
 
     return () => {
       active = false;
-      clearNextTimer();
-      if (!disableBackgroundPolling) {
+      if (!isNotificationsPage) {
         window.removeEventListener('focus', handleFocus);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('online', handleOnline);

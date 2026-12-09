@@ -1,13 +1,62 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { useUser } from '@clerk/nextjs'
 import { PERSONAL_TEAM_ID, TEAM_STORAGE_KEY } from '@/lib/team-storage.js'
 
 const TeamContext = createContext(null)
+const TEAM_LIST_CACHE_KEY = 'promptminder:teams:cache'
+const TEAM_LIST_CACHE_TTL_MS = 5 * 60 * 1000
+const WORKSPACE_ROUTE_REGEX = /^\/(prompts|teams|tags)(\/|$)/
+
+function readTeamListCache(userId) {
+  if (typeof window === 'undefined' || !userId) return null
+  try {
+    const raw = window.sessionStorage.getItem(TEAM_LIST_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (
+      !parsed ||
+      parsed.userId !== userId ||
+      !Array.isArray(parsed.teams) ||
+      typeof parsed.ts !== 'number' ||
+      Date.now() - parsed.ts >= TEAM_LIST_CACHE_TTL_MS
+    ) {
+      return null
+    }
+    return parsed.teams
+  } catch {
+    return null
+  }
+}
+
+function writeTeamListCache(userId, teams) {
+  if (typeof window === 'undefined' || !userId) return
+  try {
+    window.sessionStorage.setItem(
+      TEAM_LIST_CACHE_KEY,
+      JSON.stringify({ userId, teams, ts: Date.now() })
+    )
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function clearTeamListCache() {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.removeItem(TEAM_LIST_CACHE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function TeamProvider({ children }) {
-  const { isSignedIn } = useUser()
+  const pathname = usePathname()
+  const { isSignedIn, user } = useUser()
+  const userId = user?.id || null
+  const isWorkspaceRoute = WORKSPACE_ROUTE_REGEX.test(pathname || '')
   const [teams, setTeams] = useState([])
   const [activeTeamId, setActiveTeamId] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -62,14 +111,28 @@ export function TeamProvider({ children }) {
     persistPreference(fallbackId)
   }, [persistPreference])
 
-  const fetchTeams = useCallback(async () => {
+  const fetchTeams = useCallback(async ({ force = false } = {}) => {
     if (!isSignedIn) {
       setTeams([])
       setActiveTeamId(null)
+      clearTeamListCache()
       if (typeof window !== 'undefined') {
         window.localStorage.removeItem(TEAM_STORAGE_KEY)
       }
       return
+    }
+
+    if (!force) {
+      const cachedTeams = readTeamListCache(userId)
+      if (cachedTeams) {
+        setTeams(cachedTeams)
+        let storedId = null
+        if (typeof window !== 'undefined') {
+          storedId = window.localStorage.getItem(TEAM_STORAGE_KEY)
+        }
+        applyActiveTeamFallback(cachedTeams, storedId)
+        return
+      }
     }
 
     setLoading(true)
@@ -92,6 +155,7 @@ export function TeamProvider({ children }) {
       const resolvedTeams = payload?.teams || []
 
       setTeams(resolvedTeams)
+      writeTeamListCache(userId, resolvedTeams)
 
       let storedId = null
       if (typeof window !== 'undefined') {
@@ -105,7 +169,7 @@ export function TeamProvider({ children }) {
     } finally {
       setLoading(false)
     }
-  }, [applyActiveTeamFallback, isSignedIn])
+  }, [applyActiveTeamFallback, isSignedIn, userId])
 
   useEffect(() => {
     if (!initializedRef.current) {
@@ -122,10 +186,18 @@ export function TeamProvider({ children }) {
   }, [])
 
   useEffect(() => {
+    if (!isSignedIn) {
+      fetchTeams()
+      return
+    }
+    // 仅在工作区路由按需加载团队列表，避免浏览公开/静态页时触发 /api/teams 唤醒数据库
+    if (!isWorkspaceRoute) {
+      return
+    }
     fetchTeams()
-  }, [fetchTeams])
+  }, [fetchTeams, isSignedIn, isWorkspaceRoute])
 
-  const refresh = useCallback(() => fetchTeams(), [fetchTeams])
+  const refresh = useCallback(() => fetchTeams({ force: true }), [fetchTeams])
 
   const selectTeam = useCallback((teamId) => {
     const normalizedId = teamId ?? null
@@ -147,7 +219,7 @@ export function TeamProvider({ children }) {
       throw new Error(payload?.error || 'Failed to accept invite')
     }
 
-    await fetchTeams()
+    await fetchTeams({ force: true })
   }, [fetchTeams])
 
   const leaveTeam = useCallback(async (teamId) => {
@@ -163,7 +235,7 @@ export function TeamProvider({ children }) {
       throw new Error(payload?.error || 'Failed to leave team')
     }
 
-    await fetchTeams()
+    await fetchTeams({ force: true })
   }, [fetchTeams])
 
   const deleteTeam = useCallback(async (teamId) => {
@@ -179,7 +251,7 @@ export function TeamProvider({ children }) {
       throw new Error(payload?.error || 'Failed to delete team')
     }
 
-    await fetchTeams()
+    await fetchTeams({ force: true })
   }, [fetchTeams])
 
   const value = useMemo(() => {

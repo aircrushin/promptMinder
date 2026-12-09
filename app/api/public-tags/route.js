@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db.js'
 import { requireAdmin } from '@/lib/admin-auth.js'
-import { eq, and, asc } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { publicTags } from '@/drizzle/schema/index.js'
 import { toSnakeCase } from '@/lib/case-utils.js'
+import { listPublicTagsCached } from '@/lib/public-catalog.js'
+import { CACHE_TAGS, safeRevalidateTag } from '@/lib/cache-utils.js'
 
 /**
  * GET /api/public-tags
@@ -15,29 +17,16 @@ import { toSnakeCase } from '@/lib/case-utils.js'
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url)
-    const category = searchParams.get('category')
+    const category = searchParams.get('category') || ''
     const activeOnly = searchParams.get('active') !== 'false'
 
-    let conditions = []
-    
-    if (activeOnly) {
-      conditions.push(eq(publicTags.isActive, true))
-    }
-    
-    if (category) {
-      conditions.push(eq(publicTags.category, category))
-    }
+    const tags = await listPublicTagsCached({ category, activeOnly })
 
-    let query = db.select().from(publicTags)
-    
-    if (conditions.length > 0) {
-      query = query.where(and(...conditions))
-    }
-
-    const rows = await query
-      .orderBy(asc(publicTags.sortOrder), asc(publicTags.name))
-
-    return NextResponse.json(rows.map(toSnakeCase))
+    return NextResponse.json(tags, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+      },
+    })
   } catch (error) {
     console.error('Error fetching public tags:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
@@ -66,6 +55,7 @@ export async function POST(request) {
       createdBy: userId,
     }).returning()
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_TAGS)
     return NextResponse.json(toSnakeCase(result[0]), { status: 201 })
   } catch (error) {
     console.error('Error creating public tag:', error)
@@ -111,6 +101,7 @@ export async function PATCH(request) {
       return NextResponse.json({ error: '标签不存在' }, { status: 404 })
     }
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_TAGS)
     return NextResponse.json(toSnakeCase(result[0]))
   } catch (error) {
     console.error('Error updating public tag:', error)
@@ -145,6 +136,7 @@ export async function DELETE(request) {
       return NextResponse.json({ error: '标签不存在' }, { status: 404 })
     }
 
+    safeRevalidateTag(CACHE_TAGS.PUBLIC_TAGS)
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('Error deleting public tag:', error)
