@@ -18,61 +18,29 @@ import {
   recordWorkflowEvent,
 } from '@/lib/prompt-workflow.js'
 
-async function getPromptId(paramsPromise) {
-  const { id } = await paramsPromise
-  if (!id) {
-    throw new Error('Prompt id missing in route params')
-  }
-  return id
-}
-
-function isCreator(prompt, userId) {
-  return prompt.created_by === userId || prompt.user_id === userId
-}
-
-function ensureManagerPermission(membership) {
-  return membership && [TEAM_ROLES.ADMIN, TEAM_ROLES.OWNER].includes(membership.role)
-}
-
-async function listSiblingVersions(db, { teamId, userId, source }) {
-  const rows = await db.select().from(prompts)
-    .where(buildPromptVersionScope({ prompt: source, teamId, userId }))
-    .orderBy(desc(prompts.createdAt));
-  return rows.map(toSnakeCase);
-}
-
 export async function POST(request, { params }) {
   try {
-    const sourceId = await getPromptId(params)
+    const { id: sourceId } = await params
+    if (!sourceId) throw new Error('Prompt id missing in route params')
     const userId = await requireUserId(request)
-    const { teamId, db, teamService } = await resolveTeamContext(request, userId, {
-      requireMembership: false,
-      allowMissingTeam: true,
-    })
-
-    let membership = null
-    if (teamId) {
-      membership = await teamService.requireMembership(teamId, userId)
-    }
+    const { teamId, db, teamService } = await resolveTeamContext(request, userId, { requireMembership: false, allowMissingTeam: true })
+    const membership = teamId ? await teamService.requireMembership(teamId, userId) : null
 
     const source = await getPromptByScope(db, { promptId: sourceId, teamId, userId })
     assert(source, 404, 'Prompt version not found')
 
-    const canRestore = isCreator(source, userId) || ensureManagerPermission(membership)
-    assert(canRestore, 403, 'Only the creator or team managers can restore this version')
+    const isCreator = source.created_by === userId || source.user_id === userId
+    const isManager = membership && [TEAM_ROLES.ADMIN, TEAM_ROLES.OWNER].includes(membership.role)
+    assert(isCreator || isManager, 403, 'Only the creator or team managers can restore this version')
 
-    const siblings = await listSiblingVersions(db, { teamId, userId, source })
+    const siblings = (await db.select().from(prompts).where(buildPromptVersionScope({ prompt: source, teamId, userId })).orderBy(desc(prompts.createdAt))).map(toSnakeCase)
     assert(siblings.length > 0, 404, 'Prompt version not found')
 
     const latest = siblings[0]
     assert(latest.id !== source.id, 409, 'This version is already the latest')
 
-    const nextVersion = allocateNextVersion(
-      siblings.map((item) => item.version),
-      latest.version
-    )
-
-    const proposal = {
+    const nextVersion = allocateNextVersion(siblings.map((item) => item.version), latest.version)
+    const baseProposal = {
       title: latest.title,
       content: source.content,
       skill_package: source.skill_package,
@@ -80,9 +48,8 @@ export async function POST(request, { params }) {
       tags: source.tags || null,
       version: nextVersion,
       projectId: latest.project_id || source.project_id || null,
-      is_public: latest.is_public ?? false,
-      cover_img: source.cover_img || latest.cover_img || null,
     }
+    const restoredFrom = { id: source.id, version: source.version }
 
     if (teamId && (await isTeamApprovalEnabled(db, teamId))) {
       const changeRequest = await createChangeRequest(db, {
@@ -91,33 +58,16 @@ export async function POST(request, { params }) {
         basePromptId: latest.id,
         requestType: 'create_version',
         submitterUserId: userId,
-        proposal: {
-          title: proposal.title,
-          content: proposal.content,
-          skill_package: proposal.skill_package,
-          description: proposal.description,
-          tags: proposal.tags,
-          version: proposal.version,
-          projectId: proposal.projectId,
-        },
+        proposal: baseProposal,
       })
-
-      return NextResponse.json({
-        mode: 'approval_required',
-        change_request: changeRequest,
-        restored_from: {
-          id: source.id,
-          version: source.version,
-        },
-        proposed_version: nextVersion,
-      })
+      return NextResponse.json({ mode: 'approval_required', change_request: changeRequest, restored_from: restoredFrom, proposed_version: nextVersion })
     }
 
     const restored = await createPromptDirect(db, {
       teamId: teamId || null,
       userId,
       lineageId: source.lineage_id || latest.lineage_id || null,
-      data: proposal,
+      data: { ...baseProposal, is_public: latest.is_public ?? false, cover_img: source.cover_img || latest.cover_img || null },
     })
 
     if (teamId && restored.lineage_id) {
@@ -126,27 +76,12 @@ export async function POST(request, { params }) {
         lineageId: restored.lineage_id,
         eventType: WORKFLOW_EVENT_TYPES.VERSION_RESTORED,
         actorUserId: userId,
-        payload: {
-          restored_from_id: source.id,
-          restored_from_version: source.version,
-          new_prompt_id: restored.id,
-          new_version: restored.version,
-        },
+        payload: { restored_from_id: source.id, restored_from_version: source.version, new_prompt_id: restored.id, new_version: restored.version },
       })
     }
 
-    return NextResponse.json({
-      mode: 'restored',
-      prompt: restored,
-      restored_from: {
-        id: source.id,
-        version: source.version,
-      },
-    }, { status: 201 })
+    return NextResponse.json({ mode: 'restored', prompt: restored, restored_from: restoredFrom }, { status: 201 })
   } catch (error) {
-    if (error instanceof ApiError) {
-      return handleApiError(error, error.message)
-    }
-    return handleApiError(error, 'Unable to restore prompt version')
+    return handleApiError(error, error instanceof ApiError ? error.message : 'Unable to restore prompt version')
   }
 }

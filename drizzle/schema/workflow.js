@@ -10,7 +10,7 @@ import {
   jsonb,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import { teams, teamMembers } from './teams.js'
+import { teams } from './teams.js'
 import { prompts, promptLineages } from './prompts.js'
 
 // ─── prompt_change_requests ──────────────────────────────────────────────────
@@ -182,7 +182,3 @@ export const promptWorkflowEvents = pgTable(
     index('idx_prompt_workflow_events_created_at').on(table.createdAt.desc()),
   ]
 )
-
-// Team-member reference helper index table usage to keep imports alive in migrations generation
-// eslint-disable-next-line no-unused-vars
-const _teamMembersRef = teamMembers

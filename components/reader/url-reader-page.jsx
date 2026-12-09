@@ -2,7 +2,6 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Loader2, Sparkles } from 'lucide-react';
-
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,126 +49,49 @@ const FALLBACK_TRANSLATIONS = {
   },
 };
 
-function formatMessage(template, values = {}) {
-  return Object.entries(values).reduce((result, [key, value]) => {
-    return result.replace(`{{${key}}}`, String(value));
-  }, template);
-}
+const formatMessage = (template, values = {}) =>
+  Object.entries(values).reduce((res, [key, value]) => res.replace(`{{${key}}}`, String(value)), template);
 
 function buildDownloadName(sourceUrl) {
-  try {
-    const url = new URL(sourceUrl);
-    return `${url.hostname}-${Date.now()}.md`;
-  } catch {
-    return `reader-export-${Date.now()}.md`;
-  }
+  try { return `${new URL(sourceUrl).hostname}-${Date.now()}.md`; } catch { return `reader-export-${Date.now()}.md`; }
 }
 
-function resolveErrorMessage(code, fallbackMessage, translations) {
-  if (code && translations.errors?.[code]) {
-    return translations.errors[code];
-  }
-
-  return fallbackMessage || translations.errors?.INTERNAL_ERROR || '读取失败';
-}
-
-const BLOCKED_HOSTNAME_PATTERNS = [
-  /^localhost$/i,
-  /\.localhost$/i,
-  /\.local$/i,
-  /^0(\.0){0,3}$/,
-  /^127\./,
-  /^10\./,
-  /^169\.254\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^\[?::1\]?$/,
-  /^\[?::\]?$/,
-];
-
-function validateReaderUrl(rawInput) {
-  const raw = rawInput.trim();
-  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw) ? raw : `https://${raw}`;
-
-  let url;
-  try {
-    url = new URL(withScheme);
-  } catch {
-    return 'INVALID_URL_FORMAT';
-  }
-
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return 'UNSUPPORTED_PROTOCOL';
-  }
-
-  if (url.username || url.password) {
-    return 'CREDENTIALS_NOT_ALLOWED';
-  }
-
-  if (BLOCKED_HOSTNAME_PATTERNS.some((pattern) => pattern.test(url.hostname))) {
-    return 'BLOCKED_HOST';
-  }
-
-  return null;
-}
-
-function UrlReaderPage() {
+export function UrlReaderPage() {
   const { t } = useLanguage();
   const { toast } = useToast();
   const translations = t?.readerPage || FALLBACK_TRANSLATIONS;
-
   const [urlInput, setUrlInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [result, setResult] = useState(null);
-
   const outputRef = useRef(null);
-
-  const canSubmit = useMemo(() => urlInput.trim().length > 0 && !isLoading, [isLoading, urlInput]);
+  const canSubmit = urlInput.trim().length > 0 && !isLoading;
 
   const searchResults = useMemo(() => {
-    if (!result?.content || !searchQuery.trim()) {
-      return null;
-    }
-
-    const normalizedQuery = searchQuery.trim().toLowerCase();
-
-    return result.content
-      .split('\n')
-      .map((line, index) => ({
-        line,
-        lineNumber: index + 1,
-      }))
-      .filter(({ line }) => line.toLowerCase().includes(normalizedQuery));
+    if (!result?.content || !searchQuery.trim()) return null;
+    const q = searchQuery.trim().toLowerCase();
+    return result.content.split('\n').map((line, i) => ({ line, lineNumber: i + 1 })).filter(({ line }) => line.toLowerCase().includes(q));
   }, [result?.content, searchQuery]);
 
   const handleSubmit = useCallback(async () => {
     if (!urlInput.trim()) return;
-
     setIsLoading(true);
     setError('');
     setCopied(false);
     setSearchQuery('');
     setResult(null);
-
     try {
       const response = await fetch('/api/reader', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          url: urlInput.trim(),
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: urlInput.trim() }),
       });
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(resolveErrorMessage(data?.code, data?.error, translations));
+        throw new Error((data?.code && translations.errors?.[data.code]) || data?.error || translations.errors?.INTERNAL_ERROR || '读取失败');
       }
-
       setResult(data);
       queueMicrotask(() => outputRef.current?.focus());
     } catch (requestError) {
@@ -181,32 +103,22 @@ function UrlReaderPage() {
 
   const handleCopy = useCallback(async () => {
     if (!result?.content) return;
-
     try {
       await navigator.clipboard.writeText(result.content);
-      setCopied(true);
-      toast({
-        description: translations.copied,
-      });
     } catch {
       outputRef.current?.select();
       document.execCommand('copy');
-      setCopied(true);
-      toast({
-        description: translations.copied,
-      });
     } finally {
+      setCopied(true);
+      toast({ description: translations.copied });
       setTimeout(() => setCopied(false), 2000);
     }
   }, [result?.content, toast, translations.copied]);
 
   const handleDownload = useCallback(() => {
     if (!result?.content) return;
-
-    const blob = new Blob([result.content], { type: 'text/markdown;charset=utf-8' });
     const link = document.createElement('a');
-
-    link.href = URL.createObjectURL(blob);
+    link.href = URL.createObjectURL(new Blob([result.content], { type: 'text/markdown;charset=utf-8' }));
     link.download = buildDownloadName(result.sourceUrl);
     document.body.appendChild(link);
     link.click();
@@ -221,16 +133,11 @@ function UrlReaderPage() {
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
           <section className="space-y-4 pt-4">
             <div className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/90 px-4 py-1.5 text-sm font-medium text-sky-700 shadow-sm dark:border-sky-800 dark:bg-card/90 dark:text-sky-300">
-              <Sparkles className="h-4 w-4" />
-              <span>{translations.badge}</span>
+              <Sparkles className="h-4 w-4" /><span>{translations.badge}</span>
             </div>
             <div className="max-w-3xl space-y-3">
-              <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl dark:text-foreground">
-                {translations.title}
-              </h1>
-              <p className="text-base leading-7 text-slate-600 sm:text-lg dark:text-muted-foreground">
-                {translations.description}
-              </p>
+              <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl dark:text-foreground">{translations.title}</h1>
+              <p className="text-base leading-7 text-slate-600 sm:text-lg dark:text-muted-foreground">{translations.description}</p>
             </div>
           </section>
 
@@ -242,49 +149,16 @@ function UrlReaderPage() {
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="space-y-2">
-                  <label
-                    htmlFor="reader-url-input"
-                    className="text-sm font-medium text-slate-700 dark:text-foreground"
-                  >
-                    {translations.inputLabel}
-                  </label>
+                  <label htmlFor="reader-url-input" className="text-sm font-medium text-slate-700 dark:text-foreground">{translations.inputLabel}</label>
                   <div className="flex flex-col gap-3 sm:flex-row">
-                    <Input
-                      id="reader-url-input"
-                      type="url"
-                      value={urlInput}
-                      onChange={(event) => setUrlInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' && canSubmit) {
-                          handleSubmit();
-                        }
-                      }}
-                      placeholder={translations.inputPlaceholder}
-                      className="h-11 rounded-xl border-slate-200 bg-white dark:border-border dark:bg-card"
-                    />
-                    <Button
-                      type="button"
-                      onClick={handleSubmit}
-                      disabled={!canSubmit}
-                      className="h-11 rounded-xl px-5"
-                    >
-                      {isLoading ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          {translations.submitting}
-                        </>
-                      ) : (
-                        translations.submit
-                      )}
+                    <Input id="reader-url-input" type="url" value={urlInput} onChange={(e) => setUrlInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && canSubmit) handleSubmit(); }} placeholder={translations.inputPlaceholder} className="h-11 rounded-xl border-slate-200 bg-white dark:border-border dark:bg-card" />
+                    <Button type="button" onClick={handleSubmit} disabled={!canSubmit} className="h-11 rounded-xl px-5">
+                      {isLoading ? <><Loader2 className="h-4 w-4 animate-spin" />{translations.submitting}</> : translations.submit}
                     </Button>
                   </div>
                 </div>
 
-                {error ? (
-                  <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300">
-                    {error}
-                  </div>
-                ) : null}
+                {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300">{error}</div>}
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-1">
@@ -292,118 +166,63 @@ function UrlReaderPage() {
                     <p className="text-sm text-slate-500 dark:text-muted-foreground">{translations.resultDescription}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      placeholder={translations.searchPlaceholder}
-                      className="h-9 w-full min-w-0 rounded-lg border-slate-200 bg-white sm:w-52 dark:border-border dark:bg-card"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleDownload}
-                      disabled={!result?.content}
-                      className="rounded-lg"
-                    >
-                      {translations.download}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={copied ? 'secondary' : 'outline'}
-                      onClick={handleCopy}
-                      disabled={!result?.content}
-                      aria-label={translations.copy}
-                      className="rounded-lg"
-                    >
-                      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                      {copied ? translations.copied : translations.copy}
+                    <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={translations.searchPlaceholder} className="h-9 w-full min-w-0 rounded-lg border-slate-200 bg-white sm:w-52 dark:border-border dark:bg-card" />
+                    <Button type="button" variant="outline" onClick={handleDownload} disabled={!result?.content} className="rounded-lg">{translations.download}</Button>
+                    <Button type="button" variant={copied ? 'secondary' : 'outline'} onClick={handleCopy} disabled={!result?.content} aria-label={translations.copy} className="rounded-lg">
+                      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? translations.copied : translations.copy}
                     </Button>
                   </div>
                 </div>
 
                 <div className="relative">
-                  {isLoading ? (
+                  {isLoading && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/85 backdrop-blur-sm dark:bg-card/85">
                       <div className="flex items-center gap-3 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600 shadow-sm dark:border-border dark:bg-card dark:text-muted-foreground">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        {translations.submitting}
+                        <Loader2 className="h-4 w-4 animate-spin" />{translations.submitting}
                       </div>
                     </div>
-                  ) : null}
-
+                  )}
                   {searchResults ? (
                     <div className="h-[420px] overflow-auto rounded-2xl border border-slate-200 bg-slate-950 px-4 py-4 text-sm text-slate-100 dark:border-border dark:text-muted-foreground">
-                      <div className="mb-3 text-xs text-slate-400 dark:text-muted-foreground">
-                        {formatMessage(translations.searchResults, {
-                          count: searchResults.length,
-                        })}
-                      </div>
+                      <div className="mb-3 text-xs text-slate-400 dark:text-muted-foreground">{formatMessage(translations.searchResults, { count: searchResults.length })}</div>
                       {searchResults.length > 0 ? (
                         <div className="space-y-2">
                           {searchResults.map((match) => (
-                            <div
-                              key={`${match.lineNumber}-${match.line}`}
-                              className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 dark:border-border/10 dark:bg-card/5"
-                            >
-                              <div className="mb-1 text-xs text-sky-300/80">
-                                Line {match.lineNumber}
-                              </div>
-                              <div className="font-mono text-[13px] leading-6 text-slate-100 dark:text-muted-foreground">
-                                {match.line || '\u00A0'}
-                              </div>
+                            <div key={`${match.lineNumber}-${match.line}`} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 dark:border-border/10 dark:bg-card/5">
+                              <div className="mb-1 text-xs text-sky-300/80">Line {match.lineNumber}</div>
+                              <div className="font-mono text-[13px] leading-6 text-slate-100 dark:text-muted-foreground">{match.line || '\u00A0'}</div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <div className="flex h-full min-h-[320px] items-center justify-center text-slate-400 dark:text-muted-foreground">
-                          {translations.searchNoResults}
-                        </div>
+                        <div className="flex h-full min-h-[320px] items-center justify-center text-slate-400 dark:text-muted-foreground">{translations.searchNoResults}</div>
                       )}
                     </div>
                   ) : (
-                    <Textarea
-                      ref={outputRef}
-                      readOnly
-                      value={result?.content || ''}
-                      placeholder={translations.outputPlaceholder}
-                      className="h-[420px] resize-none rounded-2xl border-slate-200 bg-slate-950 px-4 py-4 font-mono text-[13px] leading-6 text-slate-100 placeholder:text-slate-500 dark:border-border dark:text-muted-foreground dark:placeholder:text-muted-foreground"
-                    />
+                    <Textarea ref={outputRef} readOnly value={result?.content || ''} placeholder={translations.outputPlaceholder} className="h-[420px] resize-none rounded-2xl border-slate-200 bg-slate-950 px-4 py-4 font-mono text-[13px] leading-6 text-slate-100 placeholder:text-slate-500 dark:border-border dark:text-muted-foreground dark:placeholder:text-muted-foreground" />
                   )}
                 </div>
 
-                {result?.sourceUrl ? (
+                {result?.sourceUrl && (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-muted-foreground">
                     <span>{translations.sourceLabel}</span>
-                    <span className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 dark:border-border dark:bg-muted dark:text-foreground">
-                      {result.sourceUrl}
-                    </span>
-                    {result.truncated ? (
-                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                        {translations.truncated}
-                      </span>
-                    ) : null}
+                    <span className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 dark:border-border dark:bg-muted dark:text-foreground">{result.sourceUrl}</span>
+                    {result.truncated && <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">{translations.truncated}</span>}
                   </div>
-                ) : null}
+                )}
               </CardContent>
             </Card>
 
             <Card className="border-slate-200/80 bg-white/80 shadow-lg shadow-slate-200/40 dark:border-border/80 dark:bg-card/80 dark:shadow-none">
               <CardHeader className="space-y-2">
                 <CardTitle className="text-lg">{translations.helperTitle}</CardTitle>
-                <CardDescription>
-                  PromptMinder 站内版会把这个能力作为独立工具页提供。
-                </CardDescription>
+                <CardDescription>PromptMinder 站内版会把这个能力作为独立工具页提供。</CardDescription>
               </CardHeader>
               <CardContent>
                 <ol className="space-y-3">
                   {translations.helperItems.map((item, index) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-border dark:bg-muted/80"
-                    >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
-                        {index + 1}
-                      </span>
+                    <li key={item} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-border dark:bg-muted/80">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">{index + 1}</span>
                       <span className="text-sm leading-6 text-slate-600 dark:text-muted-foreground">{item}</span>
                     </li>
                   ))}
@@ -416,5 +235,3 @@ function UrlReaderPage() {
     </div>
   );
 }
-
-export { UrlReaderPage };

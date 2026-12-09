@@ -1,102 +1,96 @@
 'use client';
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Textarea } from "@/components/ui/textarea"
-import { Settings2, Send, Check, Copy, HelpCircle, Trash2, User, Bot, Pen, RotateCw } from "lucide-react"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { Input } from "@/components/ui/input"
-import { Slider } from "@/components/ui/slider"
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
+import { Settings2, Send, Check, Copy, HelpCircle, Trash2, Pen, RotateCw, Loader2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Slider } from "@/components/ui/slider";
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import { useTheme } from 'next-themes';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Separator } from "@/components/ui/separator"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Separator } from "@/components/ui/separator";
 import { useLanguage } from '@/contexts/LanguageContext';
 import { replaceVariables } from '@/lib/promptVariables';
 import { useToast } from '@/hooks/use-toast';
 import { apiClient } from '@/lib/api-client';
-import providerOptions from '@/components/playground/providerOptions.json';
-import { PROVIDER_TO_MODELS_DEV } from '@/lib/models-dev';
+import { useModelCatalog, getProviderDefaults } from '@/hooks/use-model-catalog';
 
-// Message loading animation component
+const STORAGE_KEY = 'chat_settings';
+const NUMBER_INPUT_CLASS = 'w-16 h-6 text-xs text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
 function MessageLoading() {
   return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      xmlns="http://www.w3.org/2000/svg"
-      className="text-foreground"
-    >
-      <circle cx="4" cy="12" r="2" fill="currentColor">
-        <animate
-          id="spinner_qFRN"
-          begin="0;spinner_OcgL.end+0.25s"
-          attributeName="cy"
-          calcMode="spline"
-          dur="0.6s"
-          values="12;6;12"
-          keySplines=".33,.66,.66,1;.33,0,.66,.33"
-        />
-      </circle>
-      <circle cx="12" cy="12" r="2" fill="currentColor">
-        <animate
-          begin="spinner_qFRN.begin+0.1s"
-          attributeName="cy"
-          calcMode="spline"
-          dur="0.6s"
-          values="12;6;12"
-          keySplines=".33,.66,.66,1;.33,0,.66,.33"
-        />
-      </circle>
-      <circle cx="20" cy="12" r="2" fill="currentColor">
-        <animate
-          id="spinner_OcgL"
-          begin="spinner_qFRN.begin+0.2s"
-          attributeName="cy"
-          calcMode="spline"
-          dur="0.6s"
-          values="12;6;12"
-          keySplines=".33,.66,.66,1;.33,0,.66,.33"
-        />
-      </circle>
+    <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="text-foreground">
+      {[
+        { cx: 4, id: 'spinner_qFRN', begin: '0;spinner_OcgL.end+0.25s' },
+        { cx: 12, begin: 'spinner_qFRN.begin+0.1s' },
+        { cx: 20, id: 'spinner_OcgL', begin: 'spinner_qFRN.begin+0.2s' },
+      ].map(({ cx, id, begin }) => (
+        <circle key={cx} cx={cx} cy="12" r="2" fill="currentColor">
+          <animate id={id} begin={begin} attributeName="cy" calcMode="spline" dur="0.6s" values="12;6;12" keySplines=".33,.66,.66,1;.33,0,.66,.33" />
+        </circle>
+      ))}
     </svg>
   );
 }
 
-const STORAGE_KEY = 'chat_settings';
-const PROVIDER_OPTIONS = providerOptions;
-const CUSTOM_MODEL_OPTION = { value: 'custom', label: 'Custom Model...' };
-const CUSTOM_ENDPOINT_OPTION = { value: 'custom', label: 'Custom Endpoint...', url: '' };
+function ChatIcon({ className, strokeWidth = '2' }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={strokeWidth} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+    </svg>
+  );
+}
 
-// Helper to get saved settings
+function Tip({ content, side = 'top', className, children }) {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <TooltipContent side={side} className={className}><p>{content}</p></TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function ParamSlider({ label, tooltip, value, onChange, min, max, step, parse = parseFloat }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-between items-center">
+        <Tip content={tooltip} side="top" className="max-w-60">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground cursor-help">
+            {label}
+            <HelpCircle className="h-3 w-3" />
+          </div>
+        </Tip>
+        <Input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            const parsed = parse(e.target.value);
+            if (!isNaN(parsed) && parsed >= min && parsed <= max) onChange(parsed);
+          }}
+          className={NUMBER_INPUT_CLASS}
+        />
+      </div>
+      <Slider value={[value]} onValueChange={(v) => onChange(v[0])} min={min} max={max} step={step} />
+    </div>
+  );
+}
+
 const getSavedSettings = () => {
-  if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined') return null;
+  try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return null;
-      }
-    }
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
   }
-  return null;
 };
 
 export default function ChatTest({ prompt, variableValues = {}, hasVariables = false }) {
@@ -105,32 +99,11 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
   const { toast } = useToast();
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
-  const [isSending, setIsSending] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  
-  // Provider-related state
-  const [selectedProvider, setSelectedProvider] = useState(() => {
-    const saved = getSavedSettings();
-    return saved?.provider || 'zhipu';
-  });
-  const [selectedModel, setSelectedModel] = useState(() => {
-    const saved = getSavedSettings();
-    return saved?.model || 'glm-4-flash';
-  });
-  const [baseURL, setBaseURL] = useState(() => {
-    const saved = getSavedSettings();
-    return saved?.baseURL || 'https://open.bigmodel.cn/api/paas/v4';
-  });
-  const [apiKey, setApiKey] = useState(() => {
-    const saved = getSavedSettings();
-    return saved?.apiKey || '';
-  });
-  const [customModel, setCustomModel] = useState('');
-  const [customEndpoint, setCustomEndpoint] = useState('');
-  const [catalogModels, setCatalogModels] = useState([]);
-  const [modelsSource, setModelsSource] = useState(null);
-  const [isLoadingModels, setIsLoadingModels] = useState(false);
-  
+  const [selectedProvider, setSelectedProvider] = useState(() => getSavedSettings()?.provider || 'zhipu');
+  const [selectedModel, setSelectedModel] = useState(() => getSavedSettings()?.model || 'glm-4-flash');
+  const [baseURL, setBaseURL] = useState(() => getSavedSettings()?.baseURL || 'https://open.bigmodel.cn/api/paas/v4');
+  const [apiKey, setApiKey] = useState(() => getSavedSettings()?.apiKey || '');
   const [isLoading, setIsLoading] = useState(false);
   const [useCustomKey, setUseCustomKey] = useState(false);
   const [temperature, setTemperature] = useState(0.7);
@@ -139,266 +112,119 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
   const messagesEndRef = useRef(null);
   const [copiedMessageId, setCopiedMessageId] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
-  const [tempEditingContent, setTempEditingContent] = useState("");
+  const [tempEditingContent, setTempEditingContent] = useState('');
 
-  // Compute provider config
-  const selectedProviderConfig = useMemo(() => {
-    return PROVIDER_OPTIONS.find(p => p.value === selectedProvider) || PROVIDER_OPTIONS[0];
-  }, [selectedProvider]);
-
-  // Compute endpoint options
-  const endpointOptions = useMemo(() => {
-    const endpoints = selectedProviderConfig?.endpoints || [];
-    const hasCustom = endpoints.some(e => e.value === 'custom');
-    return hasCustom ? endpoints : [...endpoints, CUSTOM_ENDPOINT_OPTION];
-  }, [selectedProviderConfig]);
-
-  // Compute model options — prefer models.dev catalog; hardcoded seeds are fallback only
-  const canUseModelsDev = Boolean(PROVIDER_TO_MODELS_DEV[selectedProvider]);
-  const seedModels = selectedProviderConfig?.models || [];
-  const providerModels = useMemo(() => {
-    if (catalogModels.length > 0) return catalogModels;
-    if (canUseModelsDev && (isLoadingModels || modelsSource === null)) return [];
-    return seedModels;
-  }, [canUseModelsDev, catalogModels, isLoadingModels, modelsSource, seedModels]);
-  const modelOptions = useMemo(() => {
-    return [...providerModels, CUSTOM_MODEL_OPTION];
-  }, [providerModels]);
-
-  // Determine if using custom model
-  const isCustomModel = useMemo(() => {
-    if (customModel !== '') return true;
-    return !selectedModel || !providerModels.some(m => m.value === selectedModel);
-  }, [customModel, selectedModel, providerModels]);
+  const {
+    providerOptions,
+    selectedProviderConfig,
+    endpointOptions,
+    providerModels,
+    modelOptions,
+    isLoadingModels,
+    customModel,
+    setCustomModel,
+    setCustomEndpoint,
+    isCustomModel,
+    isCustomEndpoint,
+    endpointSelectValue,
+  } = useModelCatalog({ provider: selectedProvider, model: selectedModel, baseURL });
 
   useEffect(() => {
-    let cancelled = false;
-    async function loadModels() {
-      if (!selectedProvider || selectedProvider === 'custom') {
-        setCatalogModels([]);
-        setModelsSource('fallback');
-        return;
-      }
-      setIsLoadingModels(true);
-      setCatalogModels([]);
-      setModelsSource(null);
-      try {
-        const response = await fetch(`/api/playground/models?provider=${encodeURIComponent(selectedProvider)}`);
-        if (!response.ok) throw new Error('Failed to load models');
-        const payload = await response.json();
-        if (!cancelled) {
-          setCatalogModels(payload.models || []);
-          setModelsSource(payload.source || 'fallback');
-        }
-      } catch (error) {
-        console.error('Model catalog fetch error:', error);
-        if (!cancelled) {
-          setCatalogModels([]);
-          setModelsSource('error');
-        }
-      } finally {
-        if (!cancelled) setIsLoadingModels(false);
-      }
-    }
-    loadModels();
-    return () => { cancelled = true; };
-  }, [selectedProvider]);
-
-  // Determine if using custom endpoint
-  const isCustomEndpoint = useMemo(() => {
-    if (customEndpoint !== '') return true;
-    const preset = endpointOptions.find(
-      e => e.url === baseURL && e.value !== 'custom'
-    );
-    return !preset;
-  }, [customEndpoint, baseURL, endpointOptions]);
-
-  // Get endpoint select value
-  const endpointSelectValue = useMemo(() => {
-    if (customEndpoint !== '') return 'custom';
-    const preset = endpointOptions.find(
-      e => e.url === baseURL && e.value !== 'custom'
-    );
-    return preset?.value || 'custom';
-  }, [customEndpoint, baseURL, endpointOptions]);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Save settings when they change
-  const saveSettings = useCallback((settings) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  }, []);
+  const saveSettings = useCallback((patch) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      provider: selectedProvider,
+      model: selectedModel,
+      baseURL,
+      apiKey,
+      ...patch,
+    }));
+  }, [selectedProvider, selectedModel, baseURL, apiKey]);
 
   useEffect(() => {
     if (isLoadingModels || providerModels.length === 0 || customModel !== '') return;
-    const inList = providerModels.some((model) => model.value === selectedModel);
-    if (!selectedModel || !inList) {
+    if (!selectedModel || !providerModels.some((m) => m.value === selectedModel)) {
       const nextModel = providerModels[0].value;
       setSelectedModel(nextModel);
-      saveSettings({
-        provider: selectedProvider,
-        model: nextModel,
-        baseURL,
-        apiKey,
-      });
+      saveSettings({ model: nextModel });
     }
-  }, [apiKey, baseURL, customModel, isLoadingModels, providerModels, saveSettings, selectedModel, selectedProvider]);
+  }, [customModel, isLoadingModels, providerModels, saveSettings, selectedModel]);
 
-  // Handle provider change
   const handleProviderChange = useCallback((value) => {
     setSelectedProvider(value);
     setCustomEndpoint('');
     setCustomModel('');
-    
-    const newProviderConfig = PROVIDER_OPTIONS.find(p => p.value === value);
-    const newBaseURL = newProviderConfig?.baseURL || newProviderConfig?.endpoints?.[0]?.url || '';
-    const usesModelsDev = Boolean(PROVIDER_TO_MODELS_DEV[value]);
-    const newModel = usesModelsDev
-      ? ''
-      : (newProviderConfig?.models?.[0]?.value || '');
-    
-    setBaseURL(newBaseURL);
-    setSelectedModel(newModel);
-    
-    saveSettings({
-      provider: value,
-      model: newModel,
-      baseURL: newBaseURL,
-      apiKey: apiKey
-    });
-  }, [apiKey, saveSettings]);
+    const { baseURL: nextBaseURL, model: nextModel } = getProviderDefaults(value);
+    setBaseURL(nextBaseURL);
+    setSelectedModel(nextModel);
+    saveSettings({ provider: value, model: nextModel, baseURL: nextBaseURL });
+  }, [saveSettings, setCustomEndpoint, setCustomModel]);
 
-  // Handle endpoint change
   const handleEndpointChange = useCallback((value) => {
     if (value === 'custom') {
       setCustomEndpoint(baseURL || '');
       return;
     }
-    
     setCustomEndpoint('');
-    const preset = endpointOptions.find(e => e.value === value);
-    const newBaseURL = preset?.url || '';
-    setBaseURL(newBaseURL);
-    
-    saveSettings({
-      provider: selectedProvider,
-      model: selectedModel,
-      baseURL: newBaseURL,
-      apiKey: apiKey
-    });
-  }, [baseURL, endpointOptions, selectedProvider, selectedModel, apiKey, saveSettings]);
+    const nextBaseURL = endpointOptions.find((e) => e.value === value)?.url || '';
+    setBaseURL(nextBaseURL);
+    saveSettings({ baseURL: nextBaseURL });
+  }, [baseURL, endpointOptions, saveSettings]);
 
-  // Handle model change
   const handleModelChange = useCallback((value) => {
     if (value === 'custom') {
       setCustomModel(selectedModel);
       return;
     }
-    
     setCustomModel('');
     setSelectedModel(value);
-    
-    saveSettings({
-      provider: selectedProvider,
-      model: value,
-      baseURL: baseURL,
-      apiKey: apiKey
-    });
-  }, [selectedModel, selectedProvider, baseURL, apiKey, saveSettings]);
+    saveSettings({ model: value });
+  }, [selectedModel, saveSettings]);
 
-  // Handle API key change
   const handleApiKeyChange = useCallback((e) => {
-    const newApiKey = e.target.value;
-    setApiKey(newApiKey);
-    saveSettings({
-      provider: selectedProvider,
-      model: selectedModel,
-      baseURL: baseURL,
-      apiKey: newApiKey
-    });
-  }, [selectedProvider, selectedModel, baseURL, saveSettings]);
+    setApiKey(e.target.value);
+    saveSettings({ apiKey: e.target.value });
+  }, [saveSettings]);
 
-  // Handle base URL change (for custom endpoint)
   const handleBaseURLChange = useCallback((e) => {
-    const newBaseURL = e.target.value;
-    setBaseURL(newBaseURL);
-    saveSettings({
-      provider: selectedProvider,
-      model: selectedModel,
-      baseURL: newBaseURL,
-      apiKey: apiKey
-    });
-  }, [selectedProvider, selectedModel, apiKey, saveSettings]);
+    setBaseURL(e.target.value);
+    saveSettings({ baseURL: e.target.value });
+  }, [saveSettings]);
 
-  // Handle custom model input change
   const handleCustomModelChange = useCallback((e) => {
-    const newModel = e.target.value;
-    setSelectedModel(newModel);
-    saveSettings({
-      provider: selectedProvider,
-      model: newModel,
-      baseURL: baseURL,
-      apiKey: apiKey
-    });
-  }, [selectedProvider, baseURL, apiKey, saveSettings]);
+    setSelectedModel(e.target.value);
+    saveSettings({ model: e.target.value });
+  }, [saveSettings]);
 
   if (!t) return null;
 
-  const handleSendMessage = async () => {
-    if (!inputMessage.trim() || (useCustomKey && !apiKey)) return;
-    
-    // Check if variables are filled when hasVariables is true
-    if (hasVariables && variableValues) {
-      const requiredVariables = Object.keys(variableValues).filter(key => 
-        !variableValues[key] || variableValues[key].toString().trim() === ''
-      );
-      
-      if (requiredVariables.length > 0) {
-        toast({
-          variant: "destructive",
-          description: t?.promptDetailPage?.chatTest?.variablesRequiredError || "测试前请先填写所有必需的变量字段。",
-        });
-        return;
-      }
-    }
-    
+  const streamAssistantResponse = async (history, systemPrompt) => {
     setIsLoading(true);
-    const newMessage = {
-      role: 'user',
-      content: inputMessage,
-      timestamp: new Date().toISOString()
-    };
-    
-    setMessages(prev => [...prev, newMessage]);
-    setInputMessage('');
+    const aiMessage = { role: 'assistant', content: '', timestamp: new Date().toISOString() };
+    setMessages([...history, aiMessage]);
 
-    const aiMessage = {
-      role: 'assistant',
-      content: '',
-      timestamp: new Date().toISOString()
+    const updateLastAssistant = (content) => {
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last?.role === 'assistant') last.content = content;
+        return next;
+      });
     };
-    setMessages(prev => [...prev, aiMessage]);
-    
+
     try {
       const response = await apiClient.chat(
-        messages.concat(newMessage).map(msg => ({
-          role: msg.role,
-          content: msg.content
-        })),
+        history.map(({ role, content }) => ({ role, content })),
         {
           apiKey: useCustomKey ? apiKey : undefined,
           model: useCustomKey ? selectedModel : 'glm-4-flash',
           baseURL: useCustomKey ? baseURL : undefined,
-          systemPrompt: hasVariables ? replaceVariables(prompt.content, variableValues) : prompt.content,
-          temperature: temperature,
+          systemPrompt,
+          temperature,
           max_tokens: maxTokens,
-          top_p: topP
+          top_p: topP,
         }
       );
 
@@ -414,212 +240,58 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        accumulatedContent += chunk;
-
-        setMessages(prev => {
-          const newMessages = [...prev];
-          const lastMessage = newMessages[newMessages.length - 1];
-          if (lastMessage.role === 'assistant') {
-            lastMessage.content = accumulatedContent;
-          }
-          return newMessages;
-        });
+        accumulatedContent += decoder.decode(value, { stream: true });
+        updateLastAssistant(accumulatedContent);
       }
     } catch (error) {
       console.error('Error:', error);
-      const errorMessage = t?.promptDetailPage?.chatTest?.sendMessageErrorPrefix?.replace('{errorMessage}', error.message) || 
-                          `错误：${error.message || t?.promptDetailPage?.chatTest?.sendMessageErrorNetwork || '请求失败，请检查 API Key 是否正确以及网络连接是否正常'}`;
-      setMessages(prev => {
-        const newMessages = [...prev];
-        const lastMessage = newMessages[newMessages.length - 1];
-        if (lastMessage.role === 'assistant') {
-          lastMessage.content = errorMessage;
-        }
-        return newMessages;
-      });
+      const errorMessage =
+        t?.promptDetailPage?.chatTest?.sendMessageErrorPrefix?.replace('{errorMessage}', error.message) ||
+        `错误：${error.message || t?.promptDetailPage?.chatTest?.sendMessageErrorNetwork || '请求失败，请检查 API Key 是否正确以及网络连接是否正常'}`;
+      updateLastAssistant(errorMessage);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const resolvedSystemPrompt = () => (hasVariables ? replaceVariables(prompt.content, variableValues) : prompt.content);
+
+  const handleSendMessage = async () => {
+    if (!inputMessage.trim() || (useCustomKey && !apiKey)) return;
+    if (hasVariables && variableValues) {
+      const missing = Object.keys(variableValues).filter((k) => !variableValues[k] || variableValues[k].toString().trim() === '');
+      if (missing.length > 0) {
+        toast({ variant: 'destructive', description: t?.promptDetailPage?.chatTest?.variablesRequiredError || '测试前请先填写所有必需的变量字段。' });
+        return;
+      }
+    }
+    const newMessage = { role: 'user', content: inputMessage, timestamp: new Date().toISOString() };
+    setInputMessage('');
+    await streamAssistantResponse([...messages, newMessage], resolvedSystemPrompt());
+  };
+
   const handleRegenerate = async (messageIndex) => {
     if (useCustomKey && !apiKey) return;
-    
-    setIsLoading(true);
-    
-    // Get current messages before the AI response
-    const messagesBeforeAI = messages.slice(0, messageIndex);
-    
-    // Remove the current AI message and add a new empty one
-    const aiMessage = {
-      role: 'assistant',
-      content: '',
-      timestamp: new Date().toISOString()
-    };
-    
-    setMessages([...messagesBeforeAI, aiMessage]);
-    
-    try {
-      const response = await apiClient.chat(
-        messagesBeforeAI.map(msg => ({
-          role: msg.role,
-          content: msg.content
-        })),
-        {
-          apiKey: useCustomKey ? apiKey : undefined,
-          model: useCustomKey ? selectedModel : 'glm-4-flash',
-          baseURL: useCustomKey ? baseURL : undefined,
-          systemPrompt: hasVariables ? replaceVariables(prompt.content, variableValues) : prompt.content,
-          temperature: temperature,
-          max_tokens: maxTokens,
-          top_p: topP
-        }
-      );
+    await streamAssistantResponse(messages.slice(0, messageIndex), resolvedSystemPrompt());
+  };
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || t?.promptDetailPage?.chatTest?.sendMessageErrorDefault || '请求失败，请检查 API Key 是否正确');
-      }
-
-      const decoder = new TextDecoder();
-      const reader = response.body.getReader();
-      let accumulatedContent = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        accumulatedContent += chunk;
-
-        setMessages(prev => {
-          const newMessages = [...prev];
-          const lastMessage = newMessages[newMessages.length - 1];
-          if (lastMessage.role === 'assistant') {
-            lastMessage.content = accumulatedContent;
-          }
-          return newMessages;
-        });
-      }
-    } catch (error) {
-      console.error('Error:', error);
-      const errorMessage = t?.promptDetailPage?.chatTest?.sendMessageErrorPrefix?.replace('{errorMessage}', error.message) || 
-                          `错误：${error.message || t?.promptDetailPage?.chatTest?.sendMessageErrorNetwork || '请求失败，请检查 API Key 是否正确以及网络连接是否正常'}`;
-      setMessages(prev => {
-        const newMessages = [...prev];
-        const lastMessage = newMessages[newMessages.length - 1];
-        if (lastMessage.role === 'assistant') {
-          lastMessage.content = errorMessage;
-        }
-        return newMessages;
-      });
-    } finally {
-      setIsLoading(false);
-    }
+  const handleSaveEdit = async (editedMessageIndex) => {
+    if (!tempEditingContent.trim()) return;
+    setEditingMessage(null);
+    const updatedMessages = messages.slice(0, editedMessageIndex + 1).map((msg, idx) =>
+      idx === editedMessageIndex ? { ...msg, content: tempEditingContent, timestamp: new Date().toISOString() } : msg
+    );
+    setTempEditingContent('');
+    await streamAssistantResponse(updatedMessages, prompt.content);
   };
 
   const handleCopyMessage = async (content, index) => {
     try {
       await navigator.clipboard.writeText(content);
       setCopiedMessageId(index);
-      
-      // Reset the copied state after 2 seconds
-      setTimeout(() => {
-        setCopiedMessageId(null);
-      }, 2000);
+      setTimeout(() => setCopiedMessageId(null), 2000);
     } catch (err) {
       console.error('Failed to copy text:', err);
-    }
-  };
-
-  const clearChat = () => {
-    setMessages([]);
-  };
-
-  const handleSaveEdit = async (editedMessageIndex) => {
-    if (!tempEditingContent.trim()) return;
-
-    setIsLoading(true);
-    setEditingMessage(null);
-
-    // Create the updated messages array
-    const updatedMessages = messages.slice(0, editedMessageIndex + 1).map((msg, idx) => {
-      if (idx === editedMessageIndex) {
-        return {
-          ...msg,
-          content: tempEditingContent,
-          timestamp: new Date().toISOString(), // Update timestamp
-        };
-      }
-      return msg;
-    });
-    
-    setMessages(updatedMessages); 
-    setTempEditingContent("");
-
-    // Prepare for AI response
-    const aiMessage = {
-      role: 'assistant',
-      content: '',
-      timestamp: new Date().toISOString()
-    };
-    setMessages(prev => [...prev, aiMessage]);
-
-    try {
-      const response = await apiClient.chat(
-        updatedMessages.map(msg => ({role: msg.role, content: msg.content})),
-        {
-          apiKey: useCustomKey ? apiKey : undefined,
-          model: useCustomKey ? selectedModel : 'glm-4-flash',
-          baseURL: useCustomKey ? baseURL : undefined,
-          systemPrompt: prompt.content,
-          temperature: temperature,
-          max_tokens: maxTokens,
-          top_p: topP
-        }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || '请求失败，请检查 API Key 是否正确');
-      }
-
-      const decoder = new TextDecoder();
-      const reader = response.body.getReader();
-      let accumulatedContent = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        accumulatedContent += chunk;
-
-        setMessages(prev => {
-          const newMessages = [...prev];
-          const lastMessage = newMessages[newMessages.length - 1];
-          if (lastMessage.role === 'assistant') {
-            lastMessage.content = accumulatedContent;
-          }
-          return newMessages;
-        });
-      }
-    } catch (error) {
-      console.error('Error:', error);
-      const errorMessage = t?.promptDetailPage?.chatTest?.sendMessageErrorPrefix?.replace('{errorMessage}', error.message) || 
-                          `错误：${error.message || t?.promptDetailPage?.chatTest?.sendMessageErrorNetwork || '请求失败，请检查 API Key 是否正确以及网络连接是否正常'}`;
-      setMessages(prev => {
-        const newMessages = [...prev];
-        const lastMessage = newMessages[newMessages.length - 1];
-        if (lastMessage.role === 'assistant') {
-          lastMessage.content = errorMessage;
-        }
-        return newMessages;
-      });
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -629,80 +301,40 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
         <div className="flex justify-between items-center">
           <CardTitle className="text-lg font-semibold flex items-center">
             <span className="bg-primary/10 p-2 rounded-lg mr-3">
-              <svg className="w-5 h-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-              </svg>
+              <ChatIcon className="w-5 h-5 text-primary" />
             </span>
             <span className="text-foreground">{prompt.title || t.chatTest.defaultPromptTitle}</span>
           </CardTitle>
           <div className="flex items-center gap-2">
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={clearChat}
-                    className="hover:bg-destructive/10 hover:text-destructive h-8 w-8"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p>{t.chatTest.clearChatTooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-            
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setShowSettings(!showSettings)}
-                    className={`hover:bg-secondary h-8 w-8 ${showSettings ? 'bg-secondary/50' : ''}`}
-                  >
-                    <Settings2 className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p>{t.chatTest.settingsTooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <Tip content={t.chatTest.clearChatTooltip} side="bottom">
+              <Button variant="ghost" size="icon" onClick={() => setMessages([])} className="hover:bg-destructive/10 hover:text-destructive h-8 w-8">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </Tip>
+            <Tip content={t.chatTest.settingsTooltip} side="bottom">
+              <Button variant="ghost" size="icon" onClick={() => setShowSettings(!showSettings)} className={`hover:bg-secondary h-8 w-8 ${showSettings ? 'bg-secondary/50' : ''}`}>
+                <Settings2 className="h-4 w-4" />
+              </Button>
+            </Tip>
           </div>
         </div>
-        
+
         {showSettings && (
           <div className="mt-4 space-y-4 p-4 bg-muted/30 rounded-lg border border-border/50 animate-in fade-in-50 duration-200">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium flex items-center gap-1">
                   {t.chatTest.apiKeyLabel}
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent side="right" className="max-w-80">
-                        <p>{t.chatTest.apiKeyTooltip}</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
+                  <Tip content={t.chatTest.apiKeyTooltip} side="right" className="max-w-80">
+                    <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
+                  </Tip>
                 </label>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setUseCustomKey(!useCustomKey)}
-                  className="text-xs h-7 px-2 border-border/50"
-                >
+                <Button variant="outline" size="sm" onClick={() => setUseCustomKey(!useCustomKey)} className="text-xs h-7 px-2 border-border/50">
                   {useCustomKey ? t.chatTest.useDefaultKeyButton : t.chatTest.useCustomKeyButton}
                 </Button>
               </div>
               {useCustomKey && (
                 <div className="space-y-3 rounded-md bg-background p-3 border border-border/30">
-                  {/* Provider Selection */}
                   <div>
                     <p className="text-xs text-muted-foreground mb-1.5">{t.chatTest.providerLabel || '服务商'}</p>
                     <Select value={selectedProvider} onValueChange={handleProviderChange}>
@@ -710,19 +342,12 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
                         <SelectValue placeholder={t.chatTest.selectProviderPlaceholder || 'Select provider'} />
                       </SelectTrigger>
                       <SelectContent className="max-h-60 overflow-y-auto">
-                        {PROVIDER_OPTIONS.map(provider => (
-                          <SelectItem key={provider.value} value={provider.value}>
-                            {provider.label}
-                          </SelectItem>
-                        ))}
+                        {providerOptions.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {selectedProviderConfig?.description && (
-                      <p className="text-xs text-muted-foreground mt-1">{selectedProviderConfig.description}</p>
-                    )}
+                    {selectedProviderConfig?.description && <p className="text-xs text-muted-foreground mt-1">{selectedProviderConfig.description}</p>}
                   </div>
-                  
-                  {/* Endpoint Selection */}
+
                   <div>
                     <p className="text-xs text-muted-foreground mb-1.5">{t.chatTest.endpointLabel || 'API 端点'}</p>
                     <Select value={endpointSelectValue} onValueChange={handleEndpointChange}>
@@ -730,211 +355,62 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
                         <SelectValue placeholder={t.chatTest.selectEndpointPlaceholder || 'Select endpoint'} />
                       </SelectTrigger>
                       <SelectContent className="max-h-60 overflow-y-auto">
-                        {endpointOptions.map(endpoint => (
-                          <SelectItem key={endpoint.value} value={endpoint.value}>
-                            {endpoint.label}
-                          </SelectItem>
-                        ))}
+                        {endpointOptions.map((ep) => <SelectItem key={ep.value} value={ep.value}>{ep.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                     {isCustomEndpoint && (
-                      <Input
-                        type="text"
-                        value={baseURL}
-                        onChange={handleBaseURLChange}
-                        placeholder={t.chatTest.baseURLPlaceholder || 'https://api.example.com/v1'}
-                        className="font-mono text-xs h-8 mt-2"
-                      />
+                      <Input type="text" value={baseURL} onChange={handleBaseURLChange} placeholder={t.chatTest.baseURLPlaceholder || 'https://api.example.com/v1'} className="font-mono text-xs h-8 mt-2" />
                     )}
                   </div>
 
-                  {/* API Key */}
                   <div>
                     <p className="text-xs text-muted-foreground mb-1.5">{t.chatTest.apiKeyLabel}</p>
-                    <Input
-                      type="text"
-                      value={apiKey}
-                      onChange={handleApiKeyChange}
-                      placeholder={t.chatTest.apiKeyPlaceholder}
-                      className="font-mono text-xs h-8"
-                    />
+                    <Input type="text" value={apiKey} onChange={handleApiKeyChange} placeholder={t.chatTest.apiKeyPlaceholder} className="font-mono text-xs h-8" />
                   </div>
-                  
-                  {/* Model Selection */}
+
                   <div>
                     <p className="text-xs text-muted-foreground mb-1.5">{t.chatTest.modelLabel}</p>
-                    <Select 
-                      value={isCustomModel ? 'custom' : selectedModel} 
-                      onValueChange={handleModelChange}
-                      disabled={isLoadingModels && providerModels.length === 0}
-                    >
+                    <Select value={isCustomModel ? 'custom' : selectedModel} onValueChange={handleModelChange} disabled={isLoadingModels && providerModels.length === 0}>
                       <SelectTrigger className="h-8 text-sm">
-                        <SelectValue
-                          placeholder={
-                            isLoadingModels
-                              ? (t.chatTest.loadingModels || 'Loading models…')
-                              : (t.chatTest.selectModelPlaceholder || 'Select model')
-                          }
-                        />
+                        <SelectValue placeholder={isLoadingModels ? (t.chatTest.loadingModels || 'Loading models…') : (t.chatTest.selectModelPlaceholder || 'Select model')} />
                       </SelectTrigger>
                       <SelectContent className="max-h-60 overflow-y-auto">
-                        {modelOptions.map(model => (
-                          <SelectItem key={model.value} value={model.value}>
-                            {model.label}
-                          </SelectItem>
-                        ))}
+                        {modelOptions.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                     {isCustomModel && (
-                      <Input
-                        type="text"
-                        value={selectedModel}
-                        onChange={handleCustomModelChange}
-                        placeholder={t.chatTest.modelPlaceholder || 'model-name'}
-                        className="font-mono text-xs h-8 mt-2"
-                      />
+                      <Input type="text" value={selectedModel} onChange={handleCustomModelChange} placeholder={t.chatTest.modelPlaceholder || 'model-name'} className="font-mono text-xs h-8 mt-2" />
                     )}
                   </div>
                 </div>
               )}
             </div>
-            
+
             <Separator className="my-2 bg-border/50" />
-            
+
             {!useCustomKey && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t.chatTest.selectModelLabel}</label>
                 <Select value={selectedModel} onValueChange={setSelectedModel}>
-                  <SelectTrigger className="h-8 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="glm-4-flash">{t.chatTest.glm4FlashModelFree}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             )}
-            
+
             <div className="space-y-2">
               <label className="text-sm font-medium flex items-center gap-1">
                 {t.chatTest.modelParametersLabel}
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent side="right" className="max-w-80">
-                      <p>{t.chatTest.modelParametersTooltip}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <Tip content={t.chatTest.modelParametersTooltip} side="right" className="max-w-80">
+                  <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
+                </Tip>
               </label>
               <div className="grid grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground cursor-help">
-                            {t.chatTest.temperatureLabel}
-                            <HelpCircle className="h-3 w-3" />
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-60">
-                          <p>{t.chatTest.temperatureTooltip}</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <Input
-                      type="text"
-                      value={temperature}
-                      onChange={(e) => {
-                        const value = parseFloat(e.target.value);
-                        if (!isNaN(value) && value >= 0 && value <= 1) {
-                          setTemperature(value);
-                        }
-                      }}
-                      className="w-16 h-6 text-xs text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-                  <Slider
-                    value={[temperature]}
-                    onValueChange={(value) => setTemperature(value[0])}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground cursor-help">
-                            {t.chatTest.maxTokensLabel}
-                            <HelpCircle className="h-3 w-3" />
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-60">
-                          <p>{t.chatTest.maxTokensTooltip}</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <Input
-                      type="text"
-                      value={maxTokens}
-                      onChange={(e) => {
-                        const value = parseInt(e.target.value);
-                        if (!isNaN(value) && value >= 1 && value <= 8192) {
-                          setMaxTokens(value);
-                        }
-                      }}
-                      className="w-16 h-6 text-xs text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-                  <Slider
-                    value={[maxTokens]}
-                    onValueChange={(value) => setMaxTokens(value[0])}
-                    min={1}
-                    max={8192}
-                    step={1}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground cursor-help">
-                            {t.chatTest.topPLabel}
-                            <HelpCircle className="h-3 w-3" />
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-60">
-                          <p>{t.chatTest.topPTooltip}</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <Input
-                      type="text"
-                      value={topP}
-                      onChange={(e) => {
-                        const value = parseFloat(e.target.value);
-                        if (!isNaN(value) && value >= 0 && value <= 1) {
-                          setTopP(value);
-                        }
-                      }}
-                      className="w-16 h-6 text-xs text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-                  <Slider
-                    value={[topP]}
-                    onValueChange={(value) => setTopP(value[0])}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                  />
-                </div>
+                <ParamSlider label={t.chatTest.temperatureLabel} tooltip={t.chatTest.temperatureTooltip} value={temperature} onChange={setTemperature} min={0} max={1} step={0.01} />
+                <ParamSlider label={t.chatTest.maxTokensLabel} tooltip={t.chatTest.maxTokensTooltip} value={maxTokens} onChange={setMaxTokens} min={1} max={8192} step={1} parse={parseInt} />
+                <ParamSlider label={t.chatTest.topPLabel} tooltip={t.chatTest.topPTooltip} value={topP} onChange={setTopP} min={0} max={1} step={0.01} />
               </div>
             </div>
           </div>
@@ -946,45 +422,32 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
             {messages.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full text-center p-4">
                 <div className="bg-primary/5 p-3 rounded-full mb-4">
-                  <svg className="w-8 h-8 text-primary/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                  </svg>
+                  <ChatIcon className="w-8 h-8 text-primary/70" strokeWidth="1.5" />
                 </div>
                 <h3 className="text-lg font-medium text-foreground mb-2">{t.chatTest.startConversationTitle}</h3>
-                <p className="text-muted-foreground text-sm max-w-md">
-                  {t.chatTest.startConversationDescription}
-                </p>
+                <p className="text-muted-foreground text-sm max-w-md">{t.chatTest.startConversationDescription}</p>
               </div>
             )}
-            
+
             {messages.map((message, index) => {
               const messageId = `${message.role}-${message.timestamp}-${index}`;
               const isEditing = editingMessage && editingMessage.id === messageId;
+              const isUser = message.role === 'user';
 
               return (
-                <div
-                  key={messageId}
-                  className={`flex flex-col group animate-in slide-in-from-${message.role === 'user' ? 'right' : 'left'}-10 duration-300 ${
-                    message.role === 'user' ? 'items-end' : 'items-start'
-                  }`}
-                >
+                <div key={messageId} className={`flex flex-col group animate-in slide-in-from-${isUser ? 'right' : 'left'}-10 duration-300 ${isUser ? 'items-end' : 'items-start'}`}>
                   <div className="max-w-[80%] space-y-1.5">
-                    <div className={`flex items-center gap-2 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <p className="text-sm font-medium">
-                        {message.role === 'user' ? t.chatTest.userLabel : prompt.title || t.chatTest.aiAssistantLabel}
-                      </p>
+                    <div className={`flex items-center gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                      <p className="text-sm font-medium">{isUser ? t.chatTest.userLabel : prompt.title || t.chatTest.aiAssistantLabel}</p>
                       <span className="text-xs text-muted-foreground">
                         {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
-                      {message.role === 'user' && !isEditing && (
+                      {isUser && !isEditing && (
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-6 w-6 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => {
-                            setEditingMessage({ id: messageId, content: message.content });
-                            setTempEditingContent(message.content);
-                          }}
+                          onClick={() => { setEditingMessage({ id: messageId, content: message.content }); setTempEditingContent(message.content); }}
                           title={t.chatTest.editMessageTooltip}
                         >
                           <Pen className="h-3.5 w-3.5" />
@@ -994,87 +457,37 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
 
                     {isEditing ? (
                       <div className="space-y-2 w-full">
-                        <Textarea
-                          value={tempEditingContent}
-                          onChange={(e) => setTempEditingContent(e.target.value)}
-                          className="min-h-[60px] resize-none border-border/50 focus-visible:ring-primary/30 text-sm"
-                          autoFocus
-                        />
+                        <Textarea value={tempEditingContent} onChange={(e) => setTempEditingContent(e.target.value)} className="min-h-[60px] resize-none border-border/50 focus-visible:ring-primary/30 text-sm" autoFocus />
                         <div className="flex justify-end gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditingMessage(null);
-                              setTempEditingContent("");
-                            }}
-                          >
-                            {t.chatTest.cancelButton}
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => handleSaveEdit(index)}
-                            disabled={isLoading || !tempEditingContent.trim()}
-                          >
-                            {t.chatTest.saveAndResendButton}
-                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => { setEditingMessage(null); setTempEditingContent(''); }}>{t.chatTest.cancelButton}</Button>
+                          <Button size="sm" onClick={() => handleSaveEdit(index)} disabled={isLoading || !tempEditingContent.trim()}>{t.chatTest.saveAndResendButton}</Button>
                         </div>
                       </div>
                     ) : (
-                      <div
-                        className={`rounded-lg p-3 ${
-                          message.role === 'user'
-                            ? 'bg-primary text-primary-foreground'
-                            : message.content
-                            ? 'bg-muted/50 border border-border/30'
-                            : 'bg-muted/30 border border-border/20'
-                        }`}
-                      >
-                        {message.role === 'assistant' && !message.content ? (
-                          <div className="flex items-center space-x-2 h-6">
-                            <MessageLoading />
-                          </div>
-                        ) : message.role === 'assistant' ? (
+                      <div className={`rounded-lg p-3 ${isUser ? 'bg-primary text-primary-foreground' : message.content ? 'bg-muted/50 border border-border/30' : 'bg-muted/30 border border-border/20'}`}>
+                        {!isUser && !message.content ? (
+                          <div className="flex items-center space-x-2 h-6"><MessageLoading /></div>
+                        ) : !isUser ? (
                           <div className="text-sm prose prose-sm max-w-none prose-p:my-1 prose-pre:my-0 prose-headings:mb-2 prose-headings:mt-4 prose-li:my-0.5 dark:prose-invert">
                             <ReactMarkdown
                               components={{
                                 code({ node, inline, className, children, ...props }) {
                                   const match = /language-(\w+)/.exec(className || '');
+                                  const text = String(children).replace(/\n$/, '');
                                   return !inline && match ? (
                                     <div className="not-prose rounded-md my-3 bg-black/90 relative group">
                                       <div className="flex items-center justify-between px-4 py-1.5 border-b border-white/10 dark:border-border/10">
                                         <span className="text-xs text-gray-400 dark:text-muted-foreground">{match[1]}</span>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-6 w-6 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity dark:text-muted-foreground dark:hover:text-foreground"
-                                          onClick={() => handleCopyMessage(String(children).replace(/\n$/, ''), `code-${index}`)}
-                                        >
-                                          {copiedMessageId === `code-${index}` ? (
-                                            <Check className="h-3 w-3" />
-                                          ) : (
-                                            <Copy className="h-3 w-3" />
-                                          )}
+                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity dark:text-muted-foreground dark:hover:text-foreground" onClick={() => handleCopyMessage(text, `code-${index}`)}>
+                                          {copiedMessageId === `code-${index}` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                                         </Button>
                                       </div>
-                                      <SyntaxHighlighter
-                                        style={resolvedTheme === 'dark' ? oneDark : oneLight}
-                                        language={match[1]}
-                                        PreTag="div"
-                                        {...props}
-                                        customStyle={{
-                                          margin: 0,
-                                          padding: '1rem',
-                                          borderRadius: '0 0 0.375rem 0.375rem',
-                                        }}
-                                      >
-                                        {String(children).replace(/\n$/, '')}
+                                      <SyntaxHighlighter style={resolvedTheme === 'dark' ? oneDark : oneLight} language={match[1]} PreTag="div" {...props} customStyle={{ margin: 0, padding: '1rem', borderRadius: '0 0 0.375rem 0.375rem' }}>
+                                        {text}
                                       </SyntaxHighlighter>
                                     </div>
                                   ) : (
-                                    <code className="bg-muted px-1.5 py-0.5 rounded text-sm" {...props}>
-                                      {children}
-                                    </code>
+                                    <code className="bg-muted px-1.5 py-0.5 rounded text-sm" {...props}>{children}</code>
                                   );
                                 },
                               }}
@@ -1088,47 +501,18 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
                       </div>
                     )}
 
-                    {message.role === 'assistant' && message.content && !isEditing && (
+                    {!isUser && message.content && !isEditing && (
                       <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 rounded-full"
-                                onClick={() => handleCopyMessage(message.content, index)}
-                              >
-                                {copiedMessageId === index ? (
-                                  <Check className="h-3.5 w-3.5 text-green-500 dark:text-green-300" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                                )}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                              <p>{copiedMessageId === index ? (t.chatTest.copied || '已复制') : (t.chatTest.copyTooltip || '复制')}</p>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 rounded-full"
-                                onClick={() => handleRegenerate(index)}
-                                disabled={isLoading}
-                              >
-                                <RotateCw className={`h-3.5 w-3.5 text-muted-foreground ${isLoading ? 'animate-spin' : ''}`} />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                              <p>{t.chatTest.regenerateTooltip || '重新生成'}</p>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
+                        <Tip content={copiedMessageId === index ? (t.chatTest.copied || '已复制') : (t.chatTest.copyTooltip || '复制')}>
+                          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" onClick={() => handleCopyMessage(message.content, index)}>
+                            {copiedMessageId === index ? <Check className="h-3.5 w-3.5 text-green-500 dark:text-green-300" /> : <Copy className="h-3.5 w-3.5 text-muted-foreground" />}
+                          </Button>
+                        </Tip>
+                        <Tip content={t.chatTest.regenerateTooltip || '重新生成'}>
+                          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" onClick={() => handleRegenerate(index)} disabled={isLoading}>
+                            <RotateCw className={`h-3.5 w-3.5 text-muted-foreground ${isLoading ? 'animate-spin' : ''}`} />
+                          </Button>
+                        </Tip>
                       </div>
                     )}
                   </div>
@@ -1138,7 +522,7 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
             <div ref={messagesEndRef} />
           </div>
         </ScrollArea>
-        
+
         <div className="shrink-0 p-4 border-t bg-background/80 backdrop-blur-sm">
           <div className="flex gap-2 items-end">
             <Textarea
@@ -1153,19 +537,8 @@ export default function ChatTest({ prompt, variableValues = {}, hasVariables = f
                 }
               }}
             />
-            <Button
-              onClick={handleSendMessage}
-              disabled={isLoading || !inputMessage.trim() || (useCustomKey && !apiKey)}
-              className="px-4 h-10"
-            >
-              {isLoading ? (
-                <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
+            <Button onClick={handleSendMessage} disabled={isLoading || !inputMessage.trim() || (useCustomKey && !apiKey)} className="px-4 h-10">
+              {isLoading ? <Loader2 className="animate-spin h-4 w-4" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground mt-2 text-center">
