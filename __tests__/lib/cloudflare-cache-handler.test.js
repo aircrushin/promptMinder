@@ -199,6 +199,62 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await reader.get('race-entry')).toBeNull()
   })
 
+  it('rejects a revocation when fence persistence fails even after epoch invalidation succeeds', async () => {
+    const mockCache = createMockWorkersCache()
+    const tag = 'shared-prompt:fence-write-failure'
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    await writer.set(
+      'fence-failure-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret', url: 'fence-failure-entry' }, revalidate: 3600 },
+      { tags: [tag], revalidate: 3600 }
+    )
+
+    const tagUrl = writer._tagUrl(tag)
+    const failingCache = {
+      match: mockCache.match,
+      put: jest.fn(async (request, response) => {
+        if (request.url === tagUrl) return undefined
+        return mockCache.put(request, response)
+      }),
+      delete: mockCache.delete,
+    }
+    const invalidator = new WorkersCacheApiHandler({ cache: failingCache })
+
+    await expect(invalidator.revalidateTag(tag, { expire: 0, revocation: true })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
+    expect(await new WorkersCacheApiHandler({ cache: mockCache }).get('fence-failure-entry')).toBeNull()
+  })
+
+  it('keeps rejecting delayed refills after the revocation grace period expires', async () => {
+    const mockCache = createMockWorkersCache()
+    const start = Date.now()
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(start)
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const invalidator = new WorkersCacheApiHandler({ cache: mockCache })
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    const tag = 'shared-prompt:fence-expiry'
+
+    try {
+      await writer.set(
+        'fence-expiry-entry',
+        { kind: 'FETCH', data: { headers: {}, body: 'before-fence-expiry', url: 'fence-expiry-entry' }, revalidate: 3600 },
+        { tags: [tag], revalidate: 3600 }
+      )
+      await invalidator.revalidateTag(tag, { expire: 0, revocation: true })
+      nowSpy.mockReturnValue(start + 120_000)
+
+      await reader.set(
+        'fence-expiry-entry',
+        { kind: 'FETCH', data: { headers: {}, body: 'delayed-refill', url: 'fence-expiry-entry' }, revalidate: 3600 },
+        { tags: [tag], revalidate: 3600 }
+      )
+      expect(await reader.get('fence-expiry-entry')).toBeNull()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
   it('propagates stale and hard revalidateTag invalidations across isolates sharing L2 cache', async () => {
     const mockCache = createMockWorkersCache()
     const isolateA = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })
