@@ -43,7 +43,6 @@ export async function PATCH(request, { params }) {
 
     const [updated] = await db.update(promptContributions).set(updateData).where(eq(promptContributions.id, id)).returning();
     if (publishedPromptId) safeRevalidateTag(CACHE_TAGS.PUBLIC_PROMPTS);
-    safeRevalidateTag(CACHE_TAGS.CONTRIBUTION_STATS);
     return NextResponse.json({ message: 'Contribution updated successfully', contribution: toSnakeCase(updated), publishedPromptId });
   } catch (error) {
     return handleApiError(error, 'Unable to update contribution');
@@ -57,7 +56,6 @@ export async function DELETE(request, { params }) {
     const [row] = await db.select({ id: promptContributions.id }).from(promptContributions).where(eq(promptContributions.id, id)).limit(1);
     if (!row) return NextResponse.json({ error: 'Contribution not found' }, { status: 404 });
     await db.delete(promptContributions).where(eq(promptContributions.id, id));
-    safeRevalidateTag(CACHE_TAGS.CONTRIBUTION_STATS);
     return NextResponse.json({ message: 'Contribution deleted successfully' });
   } catch (error) {
     return handleApiError(error, 'Unable to delete contribution');

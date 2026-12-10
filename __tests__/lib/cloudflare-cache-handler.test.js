@@ -1,0 +1,247 @@
+/** @jest-environment node */
+
+import createWorkersCacheApiHandler, {
+  WorkersCacheApiHandler,
+} from '@/lib/cloudflare-cache-handler.js'
+
+function createMockWorkersCache() {
+  const store = new Map()
+  return {
+    store,
+    match: jest.fn(async (request) => {
+      const url = typeof request === 'string' ? request : request.url
+      const entry = store.get(url)
+      if (!entry) return undefined
+      return new Response(entry.body, {
+        status: entry.status,
+        headers: entry.headers,
+      })
+    }),
+    put: jest.fn(async (request, response) => {
+      expect(request.method).toBe('GET')
+      const body = await response.text()
+      store.set(request.url, {
+        body,
+        status: response.status,
+        headers: Object.fromEntries(response.headers.entries()),
+      })
+    }),
+    delete: jest.fn(async (request) => {
+      const url = typeof request === 'string' ? request : request.url
+      return store.delete(url)
+    }),
+  }
+}
+
+describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => {
+  it('factory returns a valid vinext CacheHandler synchronously', () => {
+    const handler = createWorkersCacheApiHandler({ options: { appPrefix: 'test' } })
+    expect(handler).toBeInstanceOf(WorkersCacheApiHandler)
+    expect(typeof handler.get).toBe('function')
+    expect(typeof handler.set).toBe('function')
+    expect(typeof handler.revalidateTag).toBe('function')
+  })
+
+  it('writes to L2 Cache API with public max-age and registers waitUntil, then serves cold isolate hits', async () => {
+    const mockCache = createMockWorkersCache()
+    const waitUntil = jest.fn()
+    const writer = new WorkersCacheApiHandler({
+      cache: mockCache,
+      appPrefix: 'prompt-minder',
+      getExecutionContext: () => ({ waitUntil }),
+    })
+
+    const value = {
+      kind: 'FETCH',
+      data: { headers: {}, body: JSON.stringify({ v: { ok: true } }), url: 'k1' },
+      tags: ['public-prompts'],
+      revalidate: 3600,
+    }
+
+    await writer.set('k1', value, { tags: ['public-prompts'], revalidate: 3600 })
+    expect(mockCache.put).toHaveBeenCalledTimes(1)
+    expect(waitUntil).toHaveBeenCalled()
+
+    const stored = [...mockCache.store.values()][0]
+    expect(stored.status).toBe(200)
+    expect(stored.headers['cache-control']).toMatch(/^public, max-age=\d+$/)
+
+    // Cold isolate (empty L1 memory) reads from L2 Cache API.
+    const reader = new WorkersCacheApiHandler({
+      cache: mockCache,
+      appPrefix: 'prompt-minder',
+    })
+    const hit = await reader.get('k1')
+    expect(hit).not.toBeNull()
+    expect(hit.cacheState).toBeUndefined()
+    expect(hit.value).toEqual(value)
+    expect(hit.cacheControl).toEqual({ revalidate: 3600 })
+  })
+
+  it('round-trips binary ArrayBuffer fields for APP_PAGE, APP_ROUTE, and IMAGE across L2', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+
+    const rscBytes = new Uint8Array([1, 2, 3, 4, 5]).buffer
+    const routeBytes = new Uint8Array([9, 8, 7]).buffer
+    const imageBytes = new Uint8Array([255, 0, 128]).buffer
+
+    await writer.set(
+      'page-key',
+      {
+        kind: 'APP_PAGE',
+        html: '<html>ok</html>',
+        rscData: rscBytes,
+        headers: { 'content-type': 'text/html' },
+        postponed: undefined,
+        status: 200,
+      },
+      { revalidate: 3600 }
+    )
+    await writer.set(
+      'route-key',
+      { kind: 'APP_ROUTE', body: routeBytes, status: 200, headers: {} },
+      { revalidate: 3600 }
+    )
+    await writer.set(
+      'image-key',
+      { kind: 'IMAGE', etag: 'e1', buffer: imageBytes, extension: 'png' },
+      { revalidate: 3600 }
+    )
+
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    const pageHit = await reader.get('page-key')
+    const routeHit = await reader.get('route-key')
+    const imageHit = await reader.get('image-key')
+
+    expect(Array.from(new Uint8Array(pageHit.value.rscData))).toEqual([1, 2, 3, 4, 5])
+    expect(Array.from(new Uint8Array(routeHit.value.body))).toEqual([9, 8, 7])
+    expect(Array.from(new Uint8Array(imageHit.value.buffer))).toEqual([255, 0, 128])
+  })
+
+  it('supports SWR stale responses and hard expiry based on timestamps', async () => {
+    const mockCache = createMockWorkersCache()
+    const handler = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await handler.set(
+      'stale-key',
+      { kind: 'FETCH', data: { headers: {}, body: '{}', url: 'stale-key' }, revalidate: 10 },
+      { revalidate: 10, timestamp: now - 20_000 }
+    )
+    const staleHit = await handler.get('stale-key')
+    expect(staleHit.cacheState).toBe('stale')
+
+    await handler.set(
+      'expired-key',
+      { kind: 'FETCH', data: { headers: {}, body: '{}', url: 'expired-key' }, revalidate: 10 },
+      { cacheControl: { revalidate: 10, expire: 15 }, timestamp: now - 20_000 }
+    )
+    const expiredHit = await handler.get('expired-key')
+    expect(expiredHit).toBeNull()
+    expect(mockCache.delete).toHaveBeenCalled()
+  })
+
+  it('skips storing when revalidate is 0', async () => {
+    const mockCache = createMockWorkersCache()
+    const handler = new WorkersCacheApiHandler({ cache: mockCache })
+
+    await handler.set(
+      'no-store-key',
+      { kind: 'FETCH', data: { headers: {}, body: '{}', url: 'no-store-key' }, revalidate: 0 },
+      { revalidate: 0 }
+    )
+
+    expect(mockCache.put).not.toHaveBeenCalled()
+    expect(await handler.get('no-store-key')).toBeNull()
+  })
+
+  it('propagates stale and hard revalidateTag invalidations across isolates sharing L2 cache', async () => {
+    const mockCache = createMockWorkersCache()
+    const isolateA = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })
+    const isolateB = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })
+
+    const now = Date.now()
+    await isolateA.set(
+      'share-1',
+      { kind: 'FETCH', data: { headers: {}, body: '{"v":1}', url: 'share-1' }, revalidate: 3600 },
+      { tags: ['shared-prompt:1'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    expect((await isolateA.get('share-1')).cacheState).toBeUndefined()
+
+    // Stale invalidation (like revalidateTag(tag, "max")) in isolate B.
+    await isolateB.revalidateTag('shared-prompt:1', { expire: 86400 })
+    const staleHit = await isolateA.get('share-1')
+    expect(staleHit).not.toBeNull()
+    expect(staleHit.cacheState).toBe('stale')
+
+    // Hard expiration invalidation in isolate B.
+    await isolateB.revalidateTag('shared-prompt:1')
+    expect(await isolateA.get('share-1')).toBeNull()
+  })
+
+  it('evicts least-recently-used entries from L1 while keeping them readable from L2', async () => {
+    const mockCache = createMockWorkersCache()
+    const handler = new WorkersCacheApiHandler({
+      cache: mockCache,
+      maxMemoryCacheSize: 450,
+    })
+
+    const payloadA = 'a'.repeat(120)
+    const payloadB = 'b'.repeat(120)
+    await handler.set(
+      'key-a',
+      { kind: 'FETCH', data: { headers: {}, body: payloadA, url: 'key-a' }, revalidate: 3600 },
+      { revalidate: 3600 }
+    )
+    await handler.set(
+      'key-b',
+      { kind: 'FETCH', data: { headers: {}, body: payloadB, url: 'key-b' }, revalidate: 3600 },
+      { revalidate: 3600 }
+    )
+
+    expect(handler._memoryStore.has('key-a')).toBe(false)
+    expect(handler._memoryStore.has('key-b')).toBe(true)
+
+    // Evicted entry still recovers from L2.
+    const hitA = await handler.get('key-a')
+    expect(hitA?.value?.data?.body).toBe(payloadA)
+  })
+
+  it('recovers gracefully from corrupted L2 payloads and Cache API failures', async () => {
+    const mockCache = createMockWorkersCache()
+    const handler = new WorkersCacheApiHandler({ cache: mockCache })
+
+    // Seed corrupted JSON directly in L2.
+    mockCache.store.set(handler._entryUrl('corrupt-key'), {
+      body: '{not-valid-json',
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+    expect(await handler.get('corrupt-key')).toBeNull()
+    expect(mockCache.delete).toHaveBeenCalled()
+
+    // Throwing Cache API degrades to L1 memory without crashing.
+    const brokenCache = {
+      match: jest.fn(async () => {
+        throw new Error('cache match boom')
+      }),
+      put: jest.fn(async () => {
+        throw new Error('cache put boom')
+      }),
+      delete: jest.fn(async () => {
+        throw new Error('cache delete boom')
+      }),
+    }
+    const resilient = new WorkersCacheApiHandler({ cache: brokenCache })
+    await expect(
+      resilient.set(
+        'l1-key',
+        { kind: 'FETCH', data: { headers: {}, body: 'ok', url: 'l1-key' }, revalidate: 3600 },
+        { revalidate: 3600 }
+      )
+    ).resolves.toBeUndefined()
+    const l1Hit = await resilient.get('l1-key')
+    expect(l1Hit?.value?.data?.body).toBe('ok')
+  })
+})

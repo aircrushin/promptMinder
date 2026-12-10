@@ -105,8 +105,12 @@ export async function POST(request, { params }) {
     }
 
     await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
-    if (prompt.is_public || updateData.isPublic !== undefined) {
+    const visibilityChanged =
+      updateData.isPublic !== undefined && Boolean(updateData.isPublic) !== Boolean(prompt.is_public)
+    if (prompt.is_public || visibilityChanged) {
       safeRevalidateTag(sharedPromptTag(id))
+    }
+    if (visibilityChanged) {
       safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
     }
 
@@ -123,6 +127,7 @@ export async function DELETE(request, { params }) {
       createdBy: prompts.createdBy,
       userId: prompts.userId,
       teamId: prompts.teamId,
+      isPublic: prompts.isPublic,
     })
     if (!prompt) return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
     if (!isCreator(prompt, userId) && !ensureManagerPermission(membership)) {
@@ -130,8 +135,10 @@ export async function DELETE(request, { params }) {
     }
 
     await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
-    safeRevalidateTag(sharedPromptTag(id))
-    safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
+    if (prompt.is_public) {
+      safeRevalidateTag(sharedPromptTag(id))
+      safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
+    }
 
     return NextResponse.json({ message: 'Prompt deleted successfully' })
   } catch (error) {
