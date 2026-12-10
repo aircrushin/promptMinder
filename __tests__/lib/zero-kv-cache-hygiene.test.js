@@ -2,6 +2,13 @@
 
 const unstableCacheCalls = []
 const revalidateTagMock = jest.fn()
+const mockDataCacheRevalidateTag = jest.fn()
+const mockCdnRevalidateTags = jest.fn()
+
+jest.mock('vinext/shims/cache', () => ({
+  getDataCacheHandler: () => ({ revalidateTag: (...args) => mockDataCacheRevalidateTag(...args) }),
+  _revalidateCdnTags: (...args) => mockCdnRevalidateTags(...args),
+}), { virtual: true })
 
 jest.mock('next/cache', () => ({
   unstable_cache: jest.fn((fn, keyParts, options) => {
@@ -80,6 +87,7 @@ describe('Zero-KV cache hygiene regressions', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     unstableCacheCalls.length = 0
+    delete process.env.VINEXT_CLOUDFLARE_BUILD
   })
 
   it('getSharedPrompt tags per-prompt and per-lineage caches without global SHARED_PROMPTS avalanche tag', async () => {
@@ -208,7 +216,7 @@ describe('Zero-KV cache hygiene regressions', () => {
     expect(resPublic.status).toBe(200)
     expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), { expire: 0 })
     expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-1'), { expire: 0 })
-    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, 'max')
+    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, { expire: 0 })
   })
 
   it('POST /api/prompts/[id] avoids invalidating lineage or global SHARED_PROMPTS on content-only edits and hard-expires on unshare', async () => {
@@ -275,7 +283,97 @@ describe('Zero-KV cache hygiene regressions', () => {
     expect(unshareRes.status).toBe(200)
     expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), { expire: 0 })
     expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-1'), { expire: 0 })
-    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, 'max')
+    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, { expire: 0 })
+  })
+
+  it('POST /api/prompts/[id] retries hard invalidation when the prompt is already private', async () => {
+    requireUserId.mockResolvedValue('user-1')
+    resolveTeamContext.mockResolvedValueOnce({
+      teamId: null,
+      db: {
+        select: jest.fn(() =>
+          makeChain([
+            {
+              id: 'p-pub',
+              createdBy: 'user-1',
+              userId: 'user-1',
+              teamId: null,
+              lineageId: 'lin-1',
+              isPublic: false,
+            },
+          ])
+        ),
+        update: jest.fn(() => makeChain([])),
+      },
+      teamService: null,
+    })
+
+    const retryRes = await updatePrompt(
+      new NextRequest('http://localhost/api/prompts/p-pub', {
+        method: 'POST',
+        body: JSON.stringify({ is_public: false }),
+      }),
+      { params: Promise.resolve({ id: 'p-pub' }) }
+    )
+
+    expect(retryRes.status).toBe(200)
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), { expire: 0 })
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-1'), { expire: 0 })
+    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, { expire: 0 })
+  })
+
+  it('POST /api/prompts/[id] leaves a public row unchanged until failed invalidation recovers', async () => {
+    process.env.VINEXT_CLOUDFLARE_BUILD = '1'
+    requireUserId.mockResolvedValue('user-1')
+    const firstUpdate = jest.fn(() => makeChain([]))
+    const secondUpdate = jest.fn(() => makeChain([]))
+    const publicPrompt = {
+      id: 'p-pub',
+      createdBy: 'user-1',
+      userId: 'user-1',
+      teamId: null,
+      lineageId: 'lin-1',
+      isPublic: true,
+    }
+    const context = (update) => ({
+      teamId: null,
+      db: {
+        select: jest.fn(() => makeChain([publicPrompt])),
+        update,
+      },
+      teamService: null,
+    })
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      resolveTeamContext.mockResolvedValueOnce(context(firstUpdate))
+      mockDataCacheRevalidateTag.mockRejectedValueOnce(new Error('cache unavailable'))
+      const failedRes = await updatePrompt(
+        new NextRequest('http://localhost/api/prompts/p-pub', {
+          method: 'POST',
+          body: JSON.stringify({ is_public: false }),
+        }),
+        { params: Promise.resolve({ id: 'p-pub' }) }
+      )
+      expect(failedRes.status).toBe(500)
+      expect(firstUpdate).not.toHaveBeenCalled()
+
+      resolveTeamContext.mockResolvedValueOnce(context(secondUpdate))
+      mockDataCacheRevalidateTag.mockResolvedValue(undefined)
+      const recoveredRes = await updatePrompt(
+        new NextRequest('http://localhost/api/prompts/p-pub', {
+          method: 'POST',
+          body: JSON.stringify({ is_public: false }),
+        }),
+        { params: Promise.resolve({ id: 'p-pub' }) }
+      )
+      expect(recoveredRes.status).toBe(200)
+      expect(secondUpdate).toHaveBeenCalledTimes(1)
+      expect(mockDataCacheRevalidateTag).toHaveBeenCalledTimes(4)
+    } finally {
+      errorSpy.mockRestore()
+      delete process.env.VINEXT_CLOUDFLARE_BUILD
+    }
   })
 
   it('POST /api/prompts/share/[id] invalidates prompt, lineage, and SHARED_PROMPTS tags', async () => {

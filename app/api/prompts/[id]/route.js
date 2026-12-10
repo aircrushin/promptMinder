@@ -13,7 +13,13 @@ import {
   createPromptDirect,
   isTeamApprovalEnabled,
 } from '@/lib/prompt-workflow.js'
-import { CACHE_TAGS, safeRevalidateTag, sharedPromptLineageTag, sharedPromptTag } from '@/lib/cache-utils.js'
+import {
+  CACHE_TAGS,
+  revalidateTagBeforeMutation,
+  safeRevalidateTag,
+  sharedPromptLineageTag,
+  sharedPromptTag,
+} from '@/lib/cache-utils.js'
 
 function isCreator(prompt, userId) {
   return prompt.created_by === userId || prompt.user_id === userId
@@ -104,20 +110,35 @@ export async function POST(request, { params }) {
       return NextResponse.json({ message: 'No changes supplied' })
     }
 
-    await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
     const visibilityChanged =
       updateData.isPublic !== undefined && Boolean(updateData.isPublic) !== Boolean(prompt.is_public)
     const unshared = visibilityChanged && !updateData.isPublic
+    const retryingUnshare = updateData.isPublic === false && !prompt.is_public
     const versionChanged =
       updateData.version !== undefined && updateData.version !== prompt.version
-    const invalidationProfile = unshared ? { expire: 0 } : 'max'
-    if (prompt.is_public || visibilityChanged) {
+    const invalidationProfile = unshared || retryingUnshare ? { expire: 0 } : 'max'
+    const shouldInvalidatePrompt = prompt.is_public || visibilityChanged || retryingUnshare
+
+    // A hard revocation must complete before the database becomes private. If
+    // the cache is unavailable, the mutation fails and can be retried after
+    // the cache recovers without ever committing an unprotected private row.
+    if (unshared || retryingUnshare) {
+      await revalidateTagBeforeMutation(sharedPromptTag(id), invalidationProfile)
+      if (prompt.lineage_id) {
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), invalidationProfile)
+      }
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, invalidationProfile)
+    }
+
+    await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
+
+    if (shouldInvalidatePrompt && !unshared && !retryingUnshare) {
       safeRevalidateTag(sharedPromptTag(id), invalidationProfile)
     }
-    if ((visibilityChanged || (prompt.is_public && versionChanged)) && prompt.lineage_id) {
+    if ((visibilityChanged || (prompt.is_public && versionChanged)) && prompt.lineage_id && !unshared) {
       safeRevalidateTag(sharedPromptLineageTag(prompt.lineage_id), invalidationProfile)
     }
-    if (visibilityChanged) {
+    if (visibilityChanged && !unshared) {
       safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
     }
 
@@ -142,14 +163,15 @@ export async function DELETE(request, { params }) {
       return NextResponse.json({ error: 'Only the creator or team managers can delete this prompt' }, { status: 403 })
     }
 
-    await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
     if (prompt.is_public) {
-      safeRevalidateTag(sharedPromptTag(id), { expire: 0 })
+      await revalidateTagBeforeMutation(sharedPromptTag(id))
       if (prompt.lineage_id) {
-        safeRevalidateTag(sharedPromptLineageTag(prompt.lineage_id), { expire: 0 })
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id))
       }
-      safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS)
     }
+
+    await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
 
     return NextResponse.json({ message: 'Prompt deleted successfully' })
   } catch (error) {
