@@ -3,7 +3,7 @@ import { getSharedPrompt } from '@/lib/shared-prompt.js';
 import SharePromptDetailClient from './SharePromptDetailClient';
 import { generatePromptSchema, generateBreadcrumbSchema, generateSchemaGraph, generateGEODescription, generateGEOKeywords } from '@/lib/geo-utils';
 
-export const revalidate = 3600;
+export const revalidate = 21600;
 export function generateStaticParams() { return []; }
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://prompt-minder.com';

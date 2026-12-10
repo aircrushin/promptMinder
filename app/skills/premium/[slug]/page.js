@@ -3,7 +3,7 @@ import { PremiumSkillDetail } from '@/components/skill/PremiumSkillDetail'
 import { PREMIUM_COLLECTION } from '@/lib/premium-skills-data'
 import { getPremiumSkill } from '@/lib/premium-skills-server'
 
-export const revalidate = 3600
+export const revalidate = 21600
 
 export function generateStaticParams() {
   return PREMIUM_COLLECTION.skills.map((skill) => ({ slug: skill.slug }))

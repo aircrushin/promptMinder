@@ -41,8 +41,6 @@ export async function POST(request) {
       return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
     }
 
-    const storage = getSupabaseStorage()
-
     if (typeof file.size === 'number' && file.size > MAX_UPLOAD_BYTES) {
       return NextResponse.json({ error: 'Image is too large' }, { status: 413 })
     }
@@ -62,7 +60,7 @@ export async function POST(request) {
       { width: 1200, suffix: '-lg' }
     ]
 
-    const uploadPromises = []
+    const webpUploads = []
     const baseFileName = `${Date.now()}`
 
     for (const size of sizes) {
@@ -71,16 +69,21 @@ export async function POST(request) {
         .webp({ quality: 80 })
         .toBuffer()
 
-      const webpFileName = `${baseFileName}${size.suffix}.webp`
-      uploadPromises.push(
-        storage.from('cover').upload(webpFileName, webpBuffer, { contentType: 'image/webp' })
-      )
+      webpUploads.push({
+        fileName: `${baseFileName}${size.suffix}.webp`,
+        buffer: webpBuffer,
+      })
     }
 
     const compressedImageBuffer = await sharp(buffer)
       .resize(800, null, { withoutEnlargement: true, fit: 'inside' })
       .jpeg({ quality: 85, progressive: true })
       .toBuffer()
+
+    const storage = getSupabaseStorage()
+    const uploadPromises = webpUploads.map(({ fileName: webpFileName, buffer: webpBuffer }) =>
+      storage.from('cover').upload(webpFileName, webpBuffer, { contentType: 'image/webp' })
+    )
 
     const fileName = `${baseFileName}.jpg`
     const { data, error } = await storage.from('cover').upload(fileName, compressedImageBuffer, { contentType: 'image/jpeg' })
@@ -105,6 +108,16 @@ export async function POST(request) {
       metadata: { width: metadata.width, height: metadata.height, format: metadata.format }
     })
   } catch (error) {
+    if (error?.code === 'SHARP_UNSUPPORTED_ON_WORKERS') {
+      console.warn('Upload rejected on Cloudflare Workers runtime:', error.message)
+      return NextResponse.json(
+        {
+          error: 'Image upload processing is not supported on the Cloudflare Workers runtime',
+          code: 'SHARP_UNSUPPORTED_ON_WORKERS',
+        },
+        { status: 501 }
+      )
+    }
     console.error('Error uploading file:', error)
     if (error instanceof ApiError) {
       return NextResponse.json({ error: error.message, code: error.details?.code }, { status: error.status })

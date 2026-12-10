@@ -1,7 +1,7 @@
 import { SkillCatalog } from '@/components/skill/SkillCatalog'
 import { listCatalogSkills } from '@/lib/skills-catalog'
 
-export const revalidate = 3600
+export const revalidate = 21600
 
 export const metadata = {
   title: 'Agent Skills 专区',

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { SkillDetail } from '@/components/skill/SkillDetail'
 import { getCatalogSkill } from '@/lib/skills-catalog'
 
-export const revalidate = 3600
+export const revalidate = 21600
 
 export function generateStaticParams() {
   return []
