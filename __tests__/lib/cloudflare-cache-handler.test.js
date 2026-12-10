@@ -400,9 +400,13 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     )
     expect((await handler.get('entry-mid'))?.value?.data?.body).toBe('mid-secret')
 
-    // Now L2 writes fail during hard invalidation; local marker must not regress to older L2 marker.
+    // Now L2 writes and deletes fail during hard invalidation; revalidateTag must
+    // reject because cross-handler invalidation is unconfirmed, while still
+    // preserving the newer local marker across resetRequestCache.
     allowPut = false
-    await handler.revalidateTag('A', { expire: 0 })
+    await expect(handler.revalidateTag('A', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
     handler.resetRequestCache()
     expect(await handler.get('entry-mid')).toBeNull()
   })
@@ -448,7 +452,7 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
   it('fails closed across a second handler in the same PoP when a marker write fails without an L1 copy', async () => {
     const mockCache = createMockWorkersCache()
     const writer = new WorkersCacheApiHandler({ cache: mockCache })
-    const warmReader = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })
+    const warmReader = new WorkersCacheApiHandler({ cache: mockCache })
     const now = Date.now()
 
     await writer.set(
@@ -481,7 +485,6 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     const invalidator = new WorkersCacheApiHandler({
       cache: failingWriteCache,
       maxMemoryCacheSize: 0,
-      tagCacheTtlMs: 0,
     })
     await invalidator.revalidateTag('A', { expire: 0 })
 
@@ -642,5 +645,104 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(mockCache.store.get(writer._epochUrl())?.body).not.toBe(originalEpochRaw)
     const reader = new WorkersCacheApiHandler({ cache: mockCache })
     expect(await reader.get('rotate-entry')).toBeNull()
+  })
+
+  it('rejects revalidateTag when marker write, epoch deletion, and epoch rotation all fail', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await writer.set(
+      'unconfirmed-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret', url: 'unconfirmed-entry' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Case 1: put and delete both throw while L2 still retains the old epoch and entry.
+    const throwingMutationCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => {
+        throw new Error('put failed')
+      }),
+      delete: jest.fn(async () => {
+        throw new Error('delete failed')
+      }),
+    }
+    const throwingInvalidator = new WorkersCacheApiHandler({
+      cache: throwingMutationCache,
+    })
+    expect((await throwingInvalidator.get('unconfirmed-entry'))?.value?.data?.body).toBe('secret')
+
+    await expect(throwingInvalidator.revalidateTag('A', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
+    // The invalidating handler itself still purges local state and fails closed.
+    expect(await throwingInvalidator.get('unconfirmed-entry')).toBeNull()
+
+    // Case 2: put silently drops writes and delete silently refuses while L2 retains the old epoch.
+    const silentNoopMutationCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => undefined),
+      delete: jest.fn(async () => false),
+    }
+    const silentInvalidator = new WorkersCacheApiHandler({
+      cache: silentNoopMutationCache,
+      maxMemoryCacheSize: 0,
+    })
+    await expect(silentInvalidator.revalidateTag('A', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
+  })
+
+  it('immediately invalidates a warmed handler using default options on tag write and epoch deletion', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const warmReader = new WorkersCacheApiHandler({ cache: mockCache })
+    const explicitTtlWarmReader = new WorkersCacheApiHandler({
+      cache: mockCache,
+      tagCacheTtlMs: 5000,
+    })
+    const now = Date.now()
+
+    await writer.set(
+      'warm-tag-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret-tag', url: 'warm-tag-entry' }, revalidate: 3600 },
+      { tags: ['T1'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await writer.set(
+      'warm-epoch-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret-epoch', url: 'warm-epoch-entry' }, revalidate: 3600 },
+      { tags: ['T2'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Warm L1 copies on both the default-options handler and an explicit-TTL handler.
+    expect((await warmReader.get('warm-tag-entry'))?.value?.data?.body).toBe('secret-tag')
+    expect((await warmReader.get('warm-epoch-entry'))?.value?.data?.body).toBe('secret-epoch')
+    expect((await explicitTtlWarmReader.get('warm-epoch-entry'))?.value?.data?.body).toBe('secret-epoch')
+
+    // Normal tag marker write from another handler invalidates the default-options warmed handler immediately.
+    const normalInvalidator = new WorkersCacheApiHandler({ cache: mockCache, maxMemoryCacheSize: 0 })
+    await normalInvalidator.revalidateTag('T1', { expire: 0 })
+    expect(await warmReader.get('warm-tag-entry')).toBeNull()
+    // Unrelated entry stays warm.
+    expect((await warmReader.get('warm-epoch-entry'))?.value?.data?.body).toBe('secret-epoch')
+
+    // Failed tag marker write falling back to epoch deletion immediately invalidates
+    // both the default-options warmed handler and an explicit-TTL warmed handler.
+    const failingWriteCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => {
+        throw new Error('tag put failed')
+      }),
+      delete: mockCache.delete,
+    }
+    const fallbackInvalidator = new WorkersCacheApiHandler({
+      cache: failingWriteCache,
+      maxMemoryCacheSize: 0,
+    })
+    await fallbackInvalidator.revalidateTag('T2', { expire: 0 })
+
+    expect(await warmReader.get('warm-epoch-entry')).toBeNull()
+    expect(await explicitTtlWarmReader.get('warm-epoch-entry')).toBeNull()
   })
 })
