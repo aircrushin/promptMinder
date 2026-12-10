@@ -279,4 +279,159 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(handler._tagCache.has('shared-prompt:revoked')).toBe(true)
     expect(await handler.get('revoked-entry')).toBeNull()
   })
+
+  it('fails closed under active marker pressure with a no-op Cache API and preserves fresh writes', async () => {
+    const noopCache = {
+      match: jest.fn(async () => undefined),
+      put: jest.fn(async () => undefined),
+      delete: jest.fn(async () => false),
+    }
+    const handler = new WorkersCacheApiHandler({
+      cache: noopCache,
+      maxTagCacheEntries: 3,
+      tagCacheTtlMs: 60_000,
+    })
+
+    const now = Date.now()
+    await handler.set(
+      'entry-a',
+      { kind: 'FETCH', data: { headers: {}, body: 'revoked-secret', url: 'entry-a' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await handler.revalidateTag('A', { expire: 0 })
+    await handler.revalidateTag('B', { expire: 0 })
+    await handler.revalidateTag('C', { expire: 0 })
+    await handler.revalidateTag('D', { expire: 0 })
+
+    expect(handler._tagCache.size).toBeLessThanOrEqual(3)
+    expect(await handler.get('entry-a')).toBeNull()
+
+    // Entries written after the evicted marker remain cacheable and readable.
+    await handler.set(
+      'entry-fresh',
+      { kind: 'FETCH', data: { headers: {}, body: 'fresh-body', url: 'entry-fresh' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: Date.now() + 1000 }
+    )
+    const freshHit = await handler.get('entry-fresh')
+    expect(freshHit?.value?.data?.body).toBe('fresh-body')
+    expect(freshHit?.cacheState).toBeUndefined()
+  })
+
+  it('fails closed for L2-retained entries and softTags when marker writes fail and markers are evicted', async () => {
+    const mockCache = createMockWorkersCache()
+    // Writer populates L2 only; reader has maxMemoryCacheSize: 0 so reads come strictly from L2.
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+    await writer.set(
+      'l2-entry-a',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret-l2', url: 'l2-entry-a' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await writer.set(
+      'l2-soft-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'soft-secret', url: 'l2-soft-entry' }, revalidate: 3600 },
+      { revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Simulate L2 tag writes failing while L2 reads still return cached entries.
+    const failingWriteCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => {
+        throw new Error('cache put failed')
+      }),
+      delete: mockCache.delete,
+    }
+    const handler = new WorkersCacheApiHandler({
+      cache: failingWriteCache,
+      maxMemoryCacheSize: 0,
+      maxTagCacheEntries: 3,
+      tagCacheTtlMs: 0,
+    })
+
+    await handler.revalidateTag('A', { expire: 0 })
+    await handler.revalidateTag('B', { expire: 0 })
+    await handler.revalidateTag('C', { expire: 0 })
+    await handler.revalidateTag('D', { expire: 0 })
+
+    expect(handler._tagCache.size).toBeLessThanOrEqual(3)
+    expect(await handler.get('l2-entry-a')).toBeNull()
+    expect(mockCache.delete).toHaveBeenCalled()
+    expect(await handler.get('l2-soft-entry', { softTags: ['A'] })).toBeNull()
+  })
+
+  it('preserves newer local markers across failed L2 writes and resetRequestCache', async () => {
+    const mockCache = createMockWorkersCache()
+    let allowPut = true
+    const flakyCache = {
+      match: mockCache.match,
+      put: jest.fn(async (req, res) => {
+        if (!allowPut) throw new Error('cache put failed')
+        return mockCache.put(req, res)
+      }),
+      delete: mockCache.delete,
+    }
+    const handler = new WorkersCacheApiHandler({
+      cache: flakyCache,
+      maxMemoryCacheSize: 0,
+      tagCacheTtlMs: 0,
+    })
+
+    const baseTime = Date.now() - 5000
+    // Seed an older marker in L2 directly.
+    await mockCache.put(
+      new Request(handler._tagUrl('A'), { method: 'GET' }),
+      new Response(JSON.stringify({ expired: baseTime }), { status: 200 })
+    )
+    // Store entry newer than the older L2 marker.
+    await handler.set(
+      'entry-mid',
+      { kind: 'FETCH', data: { headers: {}, body: 'mid-secret', url: 'entry-mid' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: baseTime + 1000 }
+    )
+    expect((await handler.get('entry-mid'))?.value?.data?.body).toBe('mid-secret')
+
+    // Now L2 writes fail during hard invalidation; local marker must not regress to older L2 marker.
+    allowPut = false
+    await handler.revalidateTag('A', { expire: 0 })
+    handler.resetRequestCache()
+    expect(await handler.get('entry-mid')).toBeNull()
+  })
+
+  it('enforces maxTagCacheEntries for oversized single batches and never evicts active markers for empty lookups', async () => {
+    const noopCache = {
+      match: jest.fn(async () => undefined),
+      put: jest.fn(async () => undefined),
+      delete: jest.fn(async () => false),
+    }
+    const handler = new WorkersCacheApiHandler({
+      cache: noopCache,
+      maxTagCacheEntries: 3,
+      tagCacheTtlMs: 60_000,
+    })
+
+    const now = Date.now()
+    await handler.set(
+      'batch-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'batch-secret', url: 'batch-entry' }, revalidate: 3600 },
+      { tags: ['t1'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Oversized single revalidateTag batch exceeds maxTagCacheEntries (5 > 3).
+    await handler.revalidateTag(['t1', 't2', 't3', 't4', 't5'], { expire: 0 })
+    expect(handler._tagCache.size).toBeLessThanOrEqual(3)
+    expect(await handler.get('batch-entry')).toBeNull()
+
+    // Oversized read batch with empty L2 lookups must not exceed maxTagCacheEntries
+    // or displace the 3 active markers currently in _tagCache.
+    const retainedBefore = [...handler._tagCache.keys()]
+    await handler.set(
+      'many-tags-fresh',
+      { kind: 'FETCH', data: { headers: {}, body: 'ok', url: 'many-tags-fresh' }, revalidate: 3600 },
+      { tags: ['u1', 'u2', 'u3', 'u4', 'u5'], revalidate: 3600, timestamp: Date.now() + 1000 }
+    )
+    const hit = await handler.get('many-tags-fresh')
+    expect(hit?.value?.data?.body).toBe('ok')
+    expect(handler._tagCache.size).toBeLessThanOrEqual(3)
+    expect([...handler._tagCache.keys()]).toEqual(retainedBefore)
+  })
 })

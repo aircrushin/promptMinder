@@ -20,6 +20,7 @@ jest.mock('@/lib/supabase-storage.js', () => ({
   })),
 }))
 
+import { getSupabaseStorage } from '@/lib/supabase-storage.js'
 import sharpStub from '@/lib/sharp-worker-stub.js'
 import { POST } from '@/app/api/upload/route.js'
 
@@ -36,9 +37,19 @@ function makeUploadRequest() {
 describe('POST /api/upload runtime error handling', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    getSupabaseStorage.mockReset()
+    getSupabaseStorage.mockImplementation(() => ({
+      from: () => ({
+        upload: jest.fn(),
+        getPublicUrl: jest.fn(() => ({ data: { publicUrl: 'https://example.com/img.jpg' } })),
+      }),
+    }))
   })
 
-  it('returns 501 with SHARP_UNSUPPORTED_ON_WORKERS when running against the Workers sharp stub', async () => {
+  it('returns 501 with SHARP_UNSUPPORTED_ON_WORKERS even when Supabase storage credentials are absent', async () => {
+    getSupabaseStorage.mockImplementation(() => {
+      throw new Error('Missing environment variable: SUPABASE_URL')
+    })
     sharpMock.mockImplementation((buffer) => sharpStub(buffer))
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -49,9 +60,34 @@ describe('POST /api/upload runtime error handling', () => {
       expect(response.status).toBe(501)
       expect(body.code).toBe('SHARP_UNSUPPORTED_ON_WORKERS')
       expect(body.error).toMatch(/Cloudflare Workers/i)
+      expect(getSupabaseStorage).not.toHaveBeenCalled()
     } finally {
       warnSpy.mockRestore()
     }
+  })
+
+  it('initializes Supabase storage after image processing on supported runtimes', async () => {
+    const upload = jest.fn(async () => ({ data: { path: 'ok' }, error: null }))
+    const getPublicUrl = jest.fn((fileName) => ({ data: { publicUrl: `https://example.com/${fileName}` } }))
+    getSupabaseStorage.mockReturnValueOnce({
+      from: () => ({ upload, getPublicUrl }),
+    })
+    sharpMock.mockImplementation(() => ({
+      metadata: async () => ({ width: 800, height: 600, format: 'png' }),
+      resize: () => ({
+        webp: () => ({ toBuffer: async () => Buffer.from('webp') }),
+        jpeg: () => ({ toBuffer: async () => Buffer.from('jpeg') }),
+      }),
+    }))
+
+    const response = await POST(makeUploadRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(getSupabaseStorage).toHaveBeenCalledTimes(1)
+    expect(upload).toHaveBeenCalledTimes(4)
+    expect(body.url).toMatch(/^https:\/\/example\.com\/\d+\.jpg$/)
+    expect(body.metadata).toEqual({ width: 800, height: 600, format: 'png' })
   })
 
   it('preserves generic 500 response for unexpected failures', async () => {
