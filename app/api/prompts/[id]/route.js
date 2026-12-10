@@ -134,11 +134,11 @@ export async function POST(request, { params }) {
     await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
 
     if (unshared || retryingUnshare) {
-      await revalidateTagBeforeMutation(sharedPromptTag(id), invalidationProfile)
+      await revalidateTagBeforeMutation(sharedPromptTag(id), revocationProfile)
       if (prompt.lineage_id) {
-        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), invalidationProfile)
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), revocationProfile)
       }
-      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, invalidationProfile)
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, revocationProfile)
     }
 
     if (shouldInvalidatePrompt && !unshared && !retryingUnshare) {
@@ -183,11 +183,11 @@ export async function DELETE(request, { params }) {
     await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
 
     if (prompt.is_public) {
-      await revalidateTagBeforeMutation(sharedPromptTag(id), { expire: 0 })
+      await revalidateTagBeforeMutation(sharedPromptTag(id), { expire: 0, revocation: true })
       if (prompt.lineage_id) {
-        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), { expire: 0 })
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), { expire: 0, revocation: true })
       }
-      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, { expire: 0 })
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, { expire: 0, revocation: true })
     }
 
     return NextResponse.json({ message: 'Prompt deleted successfully' })

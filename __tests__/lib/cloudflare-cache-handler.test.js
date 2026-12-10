@@ -188,14 +188,15 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     )
     expect(await reader.get('race-entry')).toBeNull()
 
-    // The post-commit hard marker clears the fence and permits later writes.
-    await invalidator.revalidateTag(tag, { expire: 0 })
+    // The post-commit hard marker renews the bounded fence, so a delayed read
+    // that started before the mutation cannot refill the cache afterward.
+    await invalidator.revalidateTag(tag, { expire: 0, revocation: true })
     await reader.set(
       'race-entry',
-      { ...oldValue, data: { ...oldValue.data, body: 'post-commit-value' } },
+      { ...oldValue, data: { ...oldValue.data, body: 'post-commit-refill' } },
       { tags: [tag], revalidate: 3600, timestamp: Date.now() + 10 }
     )
-    expect((await reader.get('race-entry'))?.value?.data?.body).toBe('post-commit-value')
+    expect(await reader.get('race-entry')).toBeNull()
   })
 
   it('propagates stale and hard revalidateTag invalidations across isolates sharing L2 cache', async () => {
