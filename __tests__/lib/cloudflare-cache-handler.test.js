@@ -347,10 +347,20 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
       tagCacheTtlMs: 0,
     })
 
+    // First invalidation confirms L2 epoch deletion (delete returns true).
     await handler.revalidateTag('A', { expire: 0 })
-    await handler.revalidateTag('B', { expire: 0 })
-    await handler.revalidateTag('C', { expire: 0 })
-    await handler.revalidateTag('D', { expire: 0 })
+    // Subsequent invalidations while L2 puts still fail cannot confirm deletion
+    // or rotation once the epoch is absent, so they reject while still updating
+    // and bounding local invalidation state.
+    await expect(handler.revalidateTag('B', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
+    await expect(handler.revalidateTag('C', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
+    await expect(handler.revalidateTag('D', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
 
     expect(handler._tagCache.size).toBeLessThanOrEqual(3)
     expect(await handler.get('l2-entry-a')).toBeNull()
@@ -753,13 +763,19 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(handlerA._memoryStore.size).toBe(0)
     expect(await handlerA.get('noop-entry')).toBeNull()
 
-    // Handler B invalidates the tag; no epoch exists and no handler can retain L1-only entries.
-    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 0 })).resolves.toBeUndefined()
+    // Handler B invalidates the tag; because a no-op Cache API never confirms
+    // tag persistence, epoch deletion, or epoch rotation, revalidateTag rejects
+    // and no handler can retain or serve unanchored L1-only entries.
+    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
     expect(await handlerA.get('noop-entry')).toBeNull()
     expect(await handlerA.get('noop-entry', { softTags: ['shared-prompt:1'] })).toBeNull()
 
-    // Stale-mode invalidation against a no-op Cache API also leaves nothing servable.
-    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 86400 })).resolves.toBeUndefined()
+    // Stale-mode invalidation against a no-op Cache API also rejects and leaves nothing servable.
+    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 86400 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
     expect(await handlerA.get('noop-entry')).toBeNull()
 
     // Defense in depth: an unanchored L1 entry (l2Epoch: null) is never served when L2 exists.
@@ -775,7 +791,7 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(handlerA._memoryStore.has('unanchored-entry')).toBe(false)
   })
 
-  it('fails closed across two handlers if a working L2 Cache API later degrades into a silent no-op', async () => {
+  it('rejects unconfirmed invalidation when a working L2 Cache API degrades into a silent no-op and verifies recovery with a separate reader', async () => {
     const mockCache = createMockWorkersCache()
     let silentNoop = false
     const degradingCache = {
@@ -794,10 +810,83 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     )
     expect((await handlerA.get('degraded-entry'))?.value?.data?.body).toBe('warm-secret')
 
-    // Cache API begins silently dropping writes and returning misses.
+    // Cache API begins silently dropping writes, refusing deletes, and returning misses.
+    // Invalidation must not report success without confirmed deletion or rotation.
     silentNoop = true
-    await expect(handlerB.revalidateTag('shared-prompt:2', { expire: 0 })).resolves.toBeUndefined()
+    await expect(handlerB.revalidateTag('shared-prompt:2', { expire: 0 })).rejects.toMatchObject({
+      code: 'CACHE_INVALIDATION_UNCONFIRMED',
+    })
     expect(await handlerA.get('degraded-entry')).toBeNull()
     expect(handlerA._memoryStore.has('degraded-entry')).toBe(false)
+
+    // Restore the Cache API after the rejected invalidation. Because the outage prevented
+    // mutating L2, the old epoch and entry remain in the underlying store until a confirmed
+    // invalidation runs, which a separate reader would otherwise still observe.
+    silentNoop = false
+    const separateReader = new WorkersCacheApiHandler({ cache: degradingCache })
+    expect((await separateReader.get('degraded-entry'))?.value?.data?.body).toBe('warm-secret')
+
+    // Retrying invalidation after recovery confirms L2 persistence and invalidates both
+    // the warmed separate reader and a brand-new cold reader.
+    await expect(handlerB.revalidateTag('shared-prompt:2', { expire: 0 })).resolves.toBeUndefined()
+    expect(await separateReader.get('degraded-entry')).toBeNull()
+    const postRecoveryReader = new WorkersCacheApiHandler({ cache: degradingCache })
+    expect(await postRecoveryReader.get('degraded-entry')).toBeNull()
+  })
+
+  it('confirms epoch invalidation when delete succeeds and a concurrent writer creates a fresh epoch before re-read', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await writer.set(
+      'concurrent-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'old-secret', url: 'concurrent-entry' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    const epochUrl = writer._epochUrl()
+    const concurrentCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => {
+        throw new Error('put failed')
+      }),
+      delete: jest.fn(async (req) => {
+        const deleted = await mockCache.delete(req)
+        if (deleted && req.url === epochUrl) {
+          await mockCache.put(
+            new Request(epochUrl, { method: 'GET' }),
+            new Response(JSON.stringify({ epoch: 'concurrent-next-epoch' }), { status: 200 })
+          )
+        }
+        return deleted
+      }),
+    }
+    const invalidator = new WorkersCacheApiHandler({ cache: concurrentCache, maxMemoryCacheSize: 0 })
+    await expect(invalidator.revalidateTag('A', { expire: 0 })).resolves.toBeUndefined()
+
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    expect(await reader.get('concurrent-entry')).toBeNull()
+  })
+
+  it('confirms epoch rotation on a cold L2 cache when tag puts fail but epoch write succeeds', async () => {
+    const mockCache = createMockWorkersCache()
+    const selectiveTagFailCache = {
+      match: mockCache.match,
+      put: jest.fn(async (req, res) => {
+        if (req.url.includes('/tag/')) {
+          throw new Error('tag put failed')
+        }
+        return mockCache.put(req, res)
+      }),
+      delete: mockCache.delete,
+    }
+    const invalidator = new WorkersCacheApiHandler({
+      cache: selectiveTagFailCache,
+      maxMemoryCacheSize: 0,
+    })
+    // Cold cache has no epoch yet (delete returns false), so fallback must rotate
+    // to a verified fresh epoch rather than trusting the miss.
+    await expect(invalidator.revalidateTag('A', { expire: 0 })).resolves.toBeUndefined()
+    expect(mockCache.store.has(invalidator._epochUrl())).toBe(true)
   })
 })
