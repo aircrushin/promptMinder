@@ -199,6 +199,31 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await reader.get('race-entry')).toBeNull()
   })
 
+  it('preserves a revocation fence across later stale invalidations in another handler', async () => {
+    const mockCache = createMockWorkersCache()
+    const tag = 'shared-prompt:fence-preservation'
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    await writer.set(
+      'fence-preservation-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'before-fence', url: 'fence-preservation-entry' }, revalidate: 3600 },
+      { tags: [tag], revalidate: 3600 }
+    )
+
+    await new WorkersCacheApiHandler({ cache: mockCache }).revalidateTag(tag, {
+      expire: 0,
+      revocation: true,
+    })
+    await new WorkersCacheApiHandler({ cache: mockCache }).revalidateTag(tag, { expire: 86400 })
+
+    const delayedReader = new WorkersCacheApiHandler({ cache: mockCache })
+    await delayedReader.set(
+      'fence-preservation-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'delayed-refill', url: 'fence-preservation-entry' }, revalidate: 3600 },
+      { tags: [tag], revalidate: 3600 }
+    )
+    expect(await delayedReader.get('fence-preservation-entry')).toBeNull()
+  })
+
   it('rejects a revocation when fence persistence fails even after epoch invalidation succeeds', async () => {
     const mockCache = createMockWorkersCache()
     const tag = 'shared-prompt:fence-write-failure'
