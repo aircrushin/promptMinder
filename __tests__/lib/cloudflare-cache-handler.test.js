@@ -59,12 +59,19 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     }
 
     await writer.set('k1', value, { tags: ['public-prompts'], revalidate: 3600 })
-    expect(mockCache.put).toHaveBeenCalledTimes(1)
+    // First L2 write initializes the PoP epoch sentinel once, then writes the entry.
+    expect(mockCache.put).toHaveBeenCalledTimes(2)
     expect(waitUntil).toHaveBeenCalled()
 
-    const stored = [...mockCache.store.values()][0]
-    expect(stored.status).toBe(200)
+    const storedEpoch = mockCache.store.get(writer._epochUrl())
+    const stored = mockCache.store.get(writer._entryUrl('k1'))
+    expect(storedEpoch?.status).toBe(200)
+    expect(stored?.status).toBe(200)
     expect(stored.headers['cache-control']).toMatch(/^public, max-age=\d+$/)
+
+    // Subsequent writes reuse the active L2 epoch sentinel (only 1 put per entry).
+    await writer.set('k2', value, { tags: ['public-prompts'], revalidate: 3600 })
+    expect(mockCache.put).toHaveBeenCalledTimes(3)
 
     // Cold isolate (empty L1 memory) reads from L2 Cache API.
     const reader = new WorkersCacheApiHandler({
@@ -368,7 +375,10 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
         if (!allowPut) throw new Error('cache put failed')
         return mockCache.put(req, res)
       }),
-      delete: mockCache.delete,
+      delete: jest.fn(async (req) => {
+        if (!allowPut) throw new Error('cache delete failed')
+        return mockCache.delete(req)
+      }),
     }
     const handler = new WorkersCacheApiHandler({
       cache: flakyCache,
@@ -433,5 +443,204 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(hit?.value?.data?.body).toBe('ok')
     expect(handler._tagCache.size).toBeLessThanOrEqual(3)
     expect([...handler._tagCache.keys()]).toEqual(retainedBefore)
+  })
+
+  it('fails closed across a second handler in the same PoP when a marker write fails without an L1 copy', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const warmReader = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })
+    const now = Date.now()
+
+    await writer.set(
+      'l2-entry-a',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret-l2', url: 'l2-entry-a' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await writer.set(
+      'l2-soft-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'soft-secret', url: 'l2-soft-entry' }, revalidate: 3600 },
+      { revalidate: 3600, timestamp: now - 1000 }
+    )
+    await writer.set(
+      'l2-warm-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'warm-secret', url: 'l2-warm-entry' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Warm reader caches l2-warm-entry in its own L1 before the invalidation happens.
+    expect((await warmReader.get('l2-warm-entry'))?.value?.data?.body).toBe('warm-secret')
+
+    // Invalidating handler has no L1 copy and encounters a Cache API put failure.
+    const failingWriteCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => {
+        throw new Error('cache put failed')
+      }),
+      delete: mockCache.delete,
+    }
+    const invalidator = new WorkersCacheApiHandler({
+      cache: failingWriteCache,
+      maxMemoryCacheSize: 0,
+      tagCacheTtlMs: 0,
+    })
+    await invalidator.revalidateTag('A', { expire: 0 })
+
+    // A completely separate cold handler in the same PoP must fail closed on both
+    // explicit-tag entries and softTags entries.
+    const coldReader = new WorkersCacheApiHandler({ cache: mockCache })
+    expect(await coldReader.get('l2-entry-a')).toBeNull()
+    expect(await coldReader.get('l2-soft-entry', { softTags: ['A'] })).toBeNull()
+
+    // Both the previously-warmed second handler and the original writer must also fail closed.
+    expect(await warmReader.get('l2-warm-entry')).toBeNull()
+    expect(await writer.get('l2-entry-a')).toBeNull()
+  })
+
+  it('keeps pre-failure L2 entries revoked after silent-drop writes recover and establish a new epoch', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await writer.set(
+      'revoked-unseen',
+      { kind: 'FETCH', data: { headers: {}, body: 'old-secret', url: 'revoked-unseen' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    // Simulate a Cache API whose put resolves silently without persisting the marker.
+    const silentDropWriteCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => undefined),
+      delete: mockCache.delete,
+    }
+    const invalidator = new WorkersCacheApiHandler({
+      cache: silentDropWriteCache,
+      maxMemoryCacheSize: 0,
+    })
+    await invalidator.revalidateTag('A', { expire: 0 })
+
+    // Cache writes recover and a new write establishes a fresh L2 epoch.
+    await writer.set(
+      'fresh-after-recovery',
+      { kind: 'FETCH', data: { headers: {}, body: 'fresh-body', url: 'fresh-after-recovery' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: Date.now() + 1000 }
+    )
+
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    // The pre-failure entry was never read during the outage, yet still fails closed.
+    expect(await reader.get('revoked-unseen')).toBeNull()
+    // Fresh entries written under the new epoch remain readable.
+    const freshHit = await reader.get('fresh-after-recovery')
+    expect(freshHit?.value?.data?.body).toBe('fresh-body')
+    expect(freshHit?.cacheState).toBeUndefined()
+  })
+
+  it('keeps unrelated tags cached in L2 when revalidateTag marker writes succeed normally', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await writer.set(
+      'entry-a',
+      { kind: 'FETCH', data: { headers: {}, body: 'a-body', url: 'entry-a' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await writer.set(
+      'entry-b',
+      { kind: 'FETCH', data: { headers: {}, body: 'b-body', url: 'entry-b' }, revalidate: 3600 },
+      { tags: ['B'], revalidate: 3600, timestamp: now - 1000 }
+    )
+
+    const invalidator = new WorkersCacheApiHandler({ cache: mockCache, maxMemoryCacheSize: 0 })
+    await invalidator.revalidateTag('A', { expire: 0 })
+
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    expect(await reader.get('entry-a')).toBeNull()
+    expect((await reader.get('entry-b'))?.value?.data?.body).toBe('b-body')
+  })
+
+  it('serves an untagged cache-aside write immediately after a cold miss on the same handler', async () => {
+    const mockCache = createMockWorkersCache()
+    const handler = new WorkersCacheApiHandler({ cache: mockCache })
+
+    expect(await handler.get('untagged-key')).toBeNull()
+    await handler.set(
+      'untagged-key',
+      { kind: 'FETCH', data: { headers: {}, body: 'fresh', url: 'untagged-key' }, revalidate: 3600 },
+      { revalidate: 3600 }
+    )
+
+    const hit = await handler.get('untagged-key')
+    expect(hit?.value?.data?.body).toBe('fresh')
+    expect(mockCache.store.has(handler._entryUrl('untagged-key'))).toBe(true)
+  })
+
+  it('detects silent-drop stale invalidation over an older hard-expiry marker and fails closed across handlers', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const baseTime = Date.now() - 10_000
+
+    // Older hard expiry marker already exists in L2.
+    await mockCache.put(
+      new Request(writer._tagUrl('A'), { method: 'GET' }),
+      new Response(JSON.stringify({ expired: baseTime }), { status: 200 })
+    )
+    // Entry written after the old hard expiry is currently fresh.
+    await writer.set(
+      'post-expiry-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'v2', url: 'post-expiry-entry' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: baseTime + 2000 }
+    )
+
+    // Stale invalidation silently drops the L2 tag write, leaving only the older { expired: baseTime }.
+    const silentDropWriteCache = {
+      match: mockCache.match,
+      put: jest.fn(async () => undefined),
+      delete: mockCache.delete,
+    }
+    const invalidator = new WorkersCacheApiHandler({
+      cache: silentDropWriteCache,
+      maxMemoryCacheSize: 0,
+    })
+    await invalidator.revalidateTag('A', {})
+
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    expect(await reader.get('post-expiry-entry')).toBeNull()
+  })
+
+  it('falls back to rotating the L2 epoch sentinel if deleting the epoch fails', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const now = Date.now()
+
+    await writer.set(
+      'rotate-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret', url: 'rotate-entry' }, revalidate: 3600 },
+      { tags: ['A'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    const originalEpochRaw = mockCache.store.get(writer._epochUrl())?.body
+
+    // Tag marker writes and cache.delete fail, while overwriting the epoch sentinel succeeds.
+    const partialFailureCache = {
+      match: mockCache.match,
+      put: jest.fn(async (req, res) => {
+        if (req.url.includes('/tag/')) {
+          throw new Error('tag put failed')
+        }
+        return mockCache.put(req, res)
+      }),
+      delete: jest.fn(async () => {
+        throw new Error('delete failed')
+      }),
+    }
+    const invalidator = new WorkersCacheApiHandler({
+      cache: partialFailureCache,
+      maxMemoryCacheSize: 0,
+    })
+    await invalidator.revalidateTag('A', { expire: 0 })
+
+    expect(mockCache.store.get(writer._epochUrl())?.body).not.toBe(originalEpochRaw)
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    expect(await reader.get('rotate-entry')).toBeNull()
   })
 })
