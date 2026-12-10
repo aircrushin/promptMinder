@@ -244,4 +244,39 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     const l1Hit = await resilient.get('l1-key')
     expect(l1Hit?.value?.data?.body).toBe('ok')
   })
+
+  it('bounds retained tag metadata and prioritizes evicting empty records over active invalidation markers', async () => {
+    const noopCache = {
+      match: jest.fn(async () => undefined),
+      put: jest.fn(async () => undefined),
+      delete: jest.fn(async () => false),
+    }
+    const handler = new WorkersCacheApiHandler({
+      cache: noopCache,
+      maxTagCacheEntries: 3,
+      tagCacheTtlMs: 60_000,
+    })
+
+    const now = Date.now()
+    await handler.set(
+      'revoked-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret', url: 'revoked-entry' }, revalidate: 3600 },
+      { tags: ['shared-prompt:revoked'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    await handler.revalidateTag('shared-prompt:revoked', { expire: 0 })
+
+    // Flood with high-cardinality distinct tag reads whose L2 lookups return null.
+    for (let i = 0; i < 10; i++) {
+      await handler.set(
+        `pub-${i}`,
+        { kind: 'FETCH', data: { headers: {}, body: `${i}`, url: `pub-${i}` }, revalidate: 3600 },
+        { tags: [`shared-prompt:${i}`], revalidate: 3600 }
+      )
+      await handler.get(`pub-${i}`)
+    }
+
+    expect(handler._tagCache.size).toBeLessThanOrEqual(3)
+    expect(handler._tagCache.has('shared-prompt:revoked')).toBe(true)
+    expect(await handler.get('revoked-entry')).toBeNull()
+  })
 })

@@ -13,7 +13,7 @@ import {
   createPromptDirect,
   isTeamApprovalEnabled,
 } from '@/lib/prompt-workflow.js'
-import { CACHE_TAGS, safeRevalidateTag, sharedPromptTag } from '@/lib/cache-utils.js'
+import { CACHE_TAGS, safeRevalidateTag, sharedPromptLineageTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
 function isCreator(prompt, userId) {
   return prompt.created_by === userId || prompt.user_id === userId
@@ -107,8 +107,15 @@ export async function POST(request, { params }) {
     await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
     const visibilityChanged =
       updateData.isPublic !== undefined && Boolean(updateData.isPublic) !== Boolean(prompt.is_public)
+    const unshared = visibilityChanged && !updateData.isPublic
+    const versionChanged =
+      updateData.version !== undefined && updateData.version !== prompt.version
+    const invalidationProfile = unshared ? { expire: 0 } : 'max'
     if (prompt.is_public || visibilityChanged) {
-      safeRevalidateTag(sharedPromptTag(id))
+      safeRevalidateTag(sharedPromptTag(id), invalidationProfile)
+    }
+    if ((visibilityChanged || (prompt.is_public && versionChanged)) && prompt.lineage_id) {
+      safeRevalidateTag(sharedPromptLineageTag(prompt.lineage_id), invalidationProfile)
     }
     if (visibilityChanged) {
       safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
@@ -127,6 +134,7 @@ export async function DELETE(request, { params }) {
       createdBy: prompts.createdBy,
       userId: prompts.userId,
       teamId: prompts.teamId,
+      lineageId: prompts.lineageId,
       isPublic: prompts.isPublic,
     })
     if (!prompt) return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
@@ -136,7 +144,10 @@ export async function DELETE(request, { params }) {
 
     await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
     if (prompt.is_public) {
-      safeRevalidateTag(sharedPromptTag(id))
+      safeRevalidateTag(sharedPromptTag(id), { expire: 0 })
+      if (prompt.lineage_id) {
+        safeRevalidateTag(sharedPromptLineageTag(prompt.lineage_id), { expire: 0 })
+      }
       safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
     }
 

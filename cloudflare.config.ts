@@ -29,20 +29,15 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       // Required runtime Worker secrets. Values are set with `cf workers secrets` / the
-      // dashboard, never committed. Optional fallback overrides (ADMIN_TOKEN_SECRET,
-      // CLERK_API_URL, MODELS_DEV_CACHE_TTL_MS, OPENAI_COMPAT_API_KEY, OPENAI_COMPAT_URL)
-      // are intentionally omitted here because `bindings.secret()` marks secrets required
-      // on deploy; any remote secrets remain preserved via keep_bindings.
-      // NEXT_PUBLIC_* client values are inlined at build time.
-      ADMIN_EMAILS: bindings.secret(),
+      // dashboard, never committed. Optional settings and feature-specific keys with
+      // defaults or graceful fallbacks (ADMIN_EMAILS, ADMIN_TOKEN_SECRET, CLERK_API_URL,
+      // MODELS_DEV_CACHE_TTL_MS, NEXT_PUBLIC_BASE_URL, OPENAI_COMPAT_API_KEY,
+      // OPENAI_COMPAT_URL, SUPABASE_ANON_KEY, SUPABASE_URL, ZHIPU_API_KEY,
+      // ZHIPUAI_API_KEY) are intentionally omitted here because `bindings.secret()`
+      // blocks deploys when unset; existing remote secrets stay preserved via keepSecrets.
       CLERK_SECRET_KEY: bindings.secret(),
       DATABASE_URL: bindings.secret(),
-      NEXT_PUBLIC_BASE_URL: bindings.secret(),
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: bindings.secret(),
-      SUPABASE_ANON_KEY: bindings.secret(),
-      SUPABASE_URL: bindings.secret(),
-      ZHIPU_API_KEY: bindings.secret(),
-      ZHIPUAI_API_KEY: bindings.secret(),
     },
   }),
 });

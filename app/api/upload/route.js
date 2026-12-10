@@ -105,6 +105,16 @@ export async function POST(request) {
       metadata: { width: metadata.width, height: metadata.height, format: metadata.format }
     })
   } catch (error) {
+    if (error?.code === 'SHARP_UNSUPPORTED_ON_WORKERS') {
+      console.warn('Upload rejected on Cloudflare Workers runtime:', error.message)
+      return NextResponse.json(
+        {
+          error: 'Image upload processing is not supported on the Cloudflare Workers runtime',
+          code: 'SHARP_UNSUPPORTED_ON_WORKERS',
+        },
+        { status: 501 }
+      )
+    }
     console.error('Error uploading file:', error)
     if (error instanceof ApiError) {
       return NextResponse.json({ error: error.message, code: error.details?.code }, { status: error.status })

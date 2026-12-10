@@ -56,8 +56,9 @@ import { getSharedPrompt } from '@/lib/shared-prompt.js'
 import { listCatalogSkills } from '@/lib/skills-catalog.js'
 import { listPublicPromptsCached } from '@/lib/public-catalog.js'
 import { POST as updatePrompt, DELETE as deletePrompt } from '@/app/api/prompts/[id]/route.js'
+import { POST as sharePrompt } from '@/app/api/prompts/share/[id]/route.js'
 import { POST as likePrompt, DELETE as unlikePrompt } from '@/app/api/prompts/like/route.js'
-import { CACHE_TAGS, sharedPromptTag } from '@/lib/cache-utils.js'
+import { CACHE_TAGS, sharedPromptLineageTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
 function makeChain(result) {
   const chain = {
@@ -81,14 +82,15 @@ describe('Zero-KV cache hygiene regressions', () => {
     unstableCacheCalls.length = 0
   })
 
-  it('getSharedPrompt tags only the per-prompt tag without global SHARED_PROMPTS avalanche tag', async () => {
+  it('getSharedPrompt tags per-prompt and per-lineage caches without global SHARED_PROMPTS avalanche tag', async () => {
     const promptId = '11111111-1111-4111-8111-111111111111'
+    const lineageId = '22222222-2222-4222-8222-222222222222'
     db.select
       .mockReturnValueOnce(
         makeChain([
           {
             id: promptId,
-            lineageId: '22222222-2222-4222-8222-222222222222',
+            lineageId,
             title: 'Shared',
             content: 'Body',
             isPublic: true,
@@ -97,13 +99,19 @@ describe('Zero-KV cache hygiene regressions', () => {
           },
         ])
       )
-      .mockReturnValueOnce(makeChain([]))
+      .mockReturnValueOnce(
+        makeChain([
+          { id: promptId, version: '1.0.0', createdAt: new Date('2026-01-01T00:00:00.000Z') },
+        ])
+      )
 
     const prompt = await getSharedPrompt(promptId)
     expect(prompt.title).toBe('Shared')
-    expect(unstableCacheCalls).toHaveLength(1)
+    expect(prompt.versions).toHaveLength(1)
+    expect(unstableCacheCalls).toHaveLength(2)
     expect(unstableCacheCalls[0].options.tags).toEqual([sharedPromptTag(promptId)])
-    expect(unstableCacheCalls[0].options.tags).not.toContain(CACHE_TAGS.SHARED_PROMPTS)
+    expect(unstableCacheCalls[1].options.tags).toEqual([sharedPromptLineageTag(lineageId)])
+    expect(unstableCacheCalls.flatMap((c) => c.options.tags)).not.toContain(CACHE_TAGS.SHARED_PROMPTS)
   })
 
   it('listCatalogSkills caches bounded default browse pages but skips unstable_cache for search and deep pages', async () => {
@@ -188,7 +196,7 @@ describe('Zero-KV cache hygiene regressions', () => {
       teamId: null,
       db: {
         select: jest.fn(() =>
-          makeChain([{ id: 'p-pub', createdBy: 'user-1', userId: 'user-1', teamId: null, isPublic: true }])
+          makeChain([{ id: 'p-pub', createdBy: 'user-1', userId: 'user-1', teamId: null, lineageId: 'lin-1', isPublic: true }])
         ),
         delete: jest.fn(() => makeChain([])),
       },
@@ -198,11 +206,12 @@ describe('Zero-KV cache hygiene regressions', () => {
       params: Promise.resolve({ id: 'p-pub' }),
     })
     expect(resPublic.status).toBe(200)
-    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), 'max')
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), { expire: 0 })
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-1'), { expire: 0 })
     expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, 'max')
   })
 
-  it('POST /api/prompts/[id] avoids invalidating global SHARED_PROMPTS on content-only edits of a public prompt', async () => {
+  it('POST /api/prompts/[id] avoids invalidating lineage or global SHARED_PROMPTS on content-only edits and hard-expires on unshare', async () => {
     requireUserId.mockResolvedValue('user-1')
     resolveTeamContext.mockResolvedValueOnce({
       teamId: null,
@@ -234,6 +243,71 @@ describe('Zero-KV cache hygiene regressions', () => {
     expect(res.status).toBe(200)
     expect(revalidateTagMock).toHaveBeenCalledTimes(1)
     expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), 'max')
+
+    // Unsharing hard-expires both the prompt and its lineage versions tag.
+    revalidateTagMock.mockClear()
+    resolveTeamContext.mockResolvedValueOnce({
+      teamId: null,
+      db: {
+        select: jest.fn(() =>
+          makeChain([
+            {
+              id: 'p-pub',
+              createdBy: 'user-1',
+              userId: 'user-1',
+              teamId: null,
+              lineageId: 'lin-1',
+              isPublic: true,
+            },
+          ])
+        ),
+        update: jest.fn(() => makeChain([])),
+      },
+      teamService: null,
+    })
+    const unshareRes = await updatePrompt(
+      new NextRequest('http://localhost/api/prompts/p-pub', {
+        method: 'POST',
+        body: JSON.stringify({ is_public: false }),
+      }),
+      { params: Promise.resolve({ id: 'p-pub' }) }
+    )
+    expect(unshareRes.status).toBe(200)
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-pub'), { expire: 0 })
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-1'), { expire: 0 })
+    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, 'max')
+  })
+
+  it('POST /api/prompts/share/[id] invalidates prompt, lineage, and SHARED_PROMPTS tags', async () => {
+    requireUserId.mockResolvedValue('user-1')
+    resolveTeamContext.mockResolvedValueOnce({
+      teamId: null,
+      db: {
+        select: jest.fn(() =>
+          makeChain([
+            {
+              id: 'p-1',
+              createdBy: 'user-1',
+              userId: 'user-1',
+              teamId: null,
+              lineageId: 'lin-9',
+              isPublic: false,
+            },
+          ])
+        ),
+        update: jest.fn(() => makeChain([])),
+      },
+      teamService: null,
+    })
+
+    const res = await sharePrompt(
+      new NextRequest('http://localhost/api/prompts/share/p-1', { method: 'POST' }),
+      { params: Promise.resolve({ id: 'p-1' }) }
+    )
+    expect(res.status).toBe(200)
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptTag('p-1'), 'max')
+    expect(revalidateTagMock).toHaveBeenCalledWith(sharedPromptLineageTag('lin-9'), 'max')
+    expect(revalidateTagMock).toHaveBeenCalledWith(CACHE_TAGS.SHARED_PROMPTS, 'max')
   })
 
   it('POST and DELETE /api/prompts/like do not flush the global PUBLIC_PROMPTS cache', async () => {

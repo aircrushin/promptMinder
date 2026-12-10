@@ -17,6 +17,7 @@ import {
   isTeamApprovalEnabled,
   recordWorkflowEvent,
 } from '@/lib/prompt-workflow.js'
+import { CACHE_TAGS, safeRevalidateTag, sharedPromptLineageTag, sharedPromptTag } from '@/lib/cache-utils.js'
 
 export async function POST(request, { params }) {
   try {
@@ -78,6 +79,14 @@ export async function POST(request, { params }) {
         actorUserId: userId,
         payload: { restored_from_id: source.id, restored_from_version: source.version, new_prompt_id: restored.id, new_version: restored.version },
       })
+    }
+
+    if (restored.is_public) {
+      safeRevalidateTag(sharedPromptTag(restored.id))
+      if (restored.lineage_id) {
+        safeRevalidateTag(sharedPromptLineageTag(restored.lineage_id))
+      }
+      safeRevalidateTag(CACHE_TAGS.SHARED_PROMPTS)
     }
 
     return NextResponse.json({ mode: 'restored', prompt: restored, restored_from: restoredFrom }, { status: 201 })
