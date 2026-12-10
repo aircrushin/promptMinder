@@ -117,11 +117,22 @@ export async function POST(request, { params }) {
     const versionChanged =
       updateData.version !== undefined && updateData.version !== prompt.version
     const invalidationProfile = unshared || retryingUnshare ? { expire: 0 } : 'max'
+    const revocationProfile = { expire: 0, revocation: true }
     const shouldInvalidatePrompt = prompt.is_public || visibilityChanged || retryingUnshare
 
     // A hard revocation must complete before the database becomes private. If
     // the cache is unavailable, the mutation fails and can be retried after
     // the cache recovers without ever committing an unprotected private row.
+    if (unshared || retryingUnshare) {
+      await revalidateTagBeforeMutation(sharedPromptTag(id), revocationProfile)
+      if (prompt.lineage_id) {
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), revocationProfile)
+      }
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, revocationProfile)
+    }
+
+    await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
+
     if (unshared || retryingUnshare) {
       await revalidateTagBeforeMutation(sharedPromptTag(id), invalidationProfile)
       if (prompt.lineage_id) {
@@ -129,8 +140,6 @@ export async function POST(request, { params }) {
       }
       await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, invalidationProfile)
     }
-
-    await db.update(prompts).set(updateData).where(buildPromptMutationWhere(id, prompt))
 
     if (shouldInvalidatePrompt && !unshared && !retryingUnshare) {
       safeRevalidateTag(sharedPromptTag(id), invalidationProfile)
@@ -172,6 +181,14 @@ export async function DELETE(request, { params }) {
     }
 
     await db.delete(prompts).where(buildPromptMutationWhere(id, prompt))
+
+    if (prompt.is_public) {
+      await revalidateTagBeforeMutation(sharedPromptTag(id), { expire: 0 })
+      if (prompt.lineage_id) {
+        await revalidateTagBeforeMutation(sharedPromptLineageTag(prompt.lineage_id), { expire: 0 })
+      }
+      await revalidateTagBeforeMutation(CACHE_TAGS.SHARED_PROMPTS, { expire: 0 })
+    }
 
     return NextResponse.json({ message: 'Prompt deleted successfully' })
   } catch (error) {

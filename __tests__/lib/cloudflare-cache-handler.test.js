@@ -163,6 +163,41 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await handler.get('no-store-key')).toBeNull()
   })
 
+  it('blocks cross-handler cache refills while a revocation fence is active', async () => {
+    const mockCache = createMockWorkersCache()
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    const invalidator = new WorkersCacheApiHandler({ cache: mockCache })
+    const reader = new WorkersCacheApiHandler({ cache: mockCache })
+    const tag = 'shared-prompt:revocation-race'
+    const oldValue = {
+      kind: 'FETCH',
+      data: { headers: {}, body: 'public-before-revocation', url: 'race-entry' },
+      revalidate: 3600,
+    }
+
+    await writer.set('race-entry', oldValue, { tags: [tag], revalidate: 3600 })
+    await invalidator.revalidateTag(tag, { expire: 0, revocation: true })
+
+    // A read that began before the database mutation can still return the old
+    // value to the route, but its subsequent cache write is fenced off.
+    expect(await reader.get('race-entry')).toBeNull()
+    await reader.set(
+      'race-entry',
+      { ...oldValue, data: { ...oldValue.data, body: 'public-refill-during-revocation' } },
+      { tags: [tag], revalidate: 3600, timestamp: Date.now() + 1 }
+    )
+    expect(await reader.get('race-entry')).toBeNull()
+
+    // The post-commit hard marker clears the fence and permits later writes.
+    await invalidator.revalidateTag(tag, { expire: 0 })
+    await reader.set(
+      'race-entry',
+      { ...oldValue, data: { ...oldValue.data, body: 'post-commit-value' } },
+      { tags: [tag], revalidate: 3600, timestamp: Date.now() + 10 }
+    )
+    expect((await reader.get('race-entry'))?.value?.data?.body).toBe('post-commit-value')
+  })
+
   it('propagates stale and hard revalidateTag invalidations across isolates sharing L2 cache', async () => {
     const mockCache = createMockWorkersCache()
     const isolateA = new WorkersCacheApiHandler({ cache: mockCache, tagCacheTtlMs: 0 })

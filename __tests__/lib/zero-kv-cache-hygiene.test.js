@@ -369,7 +369,7 @@ describe('Zero-KV cache hygiene regressions', () => {
       )
       expect(recoveredRes.status).toBe(200)
       expect(secondUpdate).toHaveBeenCalledTimes(1)
-      expect(mockDataCacheRevalidateTag).toHaveBeenCalledTimes(4)
+      expect(mockDataCacheRevalidateTag).toHaveBeenCalledTimes(7)
     } finally {
       errorSpy.mockRestore()
       delete process.env.VINEXT_CLOUDFLARE_BUILD
