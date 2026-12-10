@@ -228,7 +228,8 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await handler.get('corrupt-key')).toBeNull()
     expect(mockCache.delete).toHaveBeenCalled()
 
-    // Throwing Cache API degrades to L1 memory without crashing.
+    // Throwing Cache API fails closed without crashing instead of retaining
+    // unanchored L1-only entries that another handler cannot invalidate.
     const brokenCache = {
       match: jest.fn(async () => {
         throw new Error('cache match boom')
@@ -248,18 +249,14 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
         { revalidate: 3600 }
       )
     ).resolves.toBeUndefined()
-    const l1Hit = await resilient.get('l1-key')
-    expect(l1Hit?.value?.data?.body).toBe('ok')
+    expect(resilient._memoryStore.size).toBe(0)
+    expect(await resilient.get('l1-key')).toBeNull()
   })
 
   it('bounds retained tag metadata and prioritizes evicting empty records over active invalidation markers', async () => {
-    const noopCache = {
-      match: jest.fn(async () => undefined),
-      put: jest.fn(async () => undefined),
-      delete: jest.fn(async () => false),
-    }
+    const mockCache = createMockWorkersCache()
     const handler = new WorkersCacheApiHandler({
-      cache: noopCache,
+      cache: mockCache,
       maxTagCacheEntries: 3,
       tagCacheTtlMs: 60_000,
     })
@@ -272,14 +269,15 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     )
     await handler.revalidateTag('shared-prompt:revoked', { expire: 0 })
 
-    // Flood with high-cardinality distinct tag reads whose L2 lookups return null.
+    // Flood with high-cardinality distinct tag reads whose L2 tag lookups return null.
     for (let i = 0; i < 10; i++) {
       await handler.set(
         `pub-${i}`,
         { kind: 'FETCH', data: { headers: {}, body: `${i}`, url: `pub-${i}` }, revalidate: 3600 },
         { tags: [`shared-prompt:${i}`], revalidate: 3600 }
       )
-      await handler.get(`pub-${i}`)
+      const hit = await handler.get(`pub-${i}`)
+      expect(hit?.value?.data?.body).toBe(`${i}`)
     }
 
     expect(handler._tagCache.size).toBeLessThanOrEqual(3)
@@ -287,14 +285,8 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await handler.get('revoked-entry')).toBeNull()
   })
 
-  it('fails closed under active marker pressure with a no-op Cache API and preserves fresh writes', async () => {
-    const noopCache = {
-      match: jest.fn(async () => undefined),
-      put: jest.fn(async () => undefined),
-      delete: jest.fn(async () => false),
-    }
+  it('fails closed under active marker pressure in L1-only mode (no L2 cache) and preserves fresh writes', async () => {
     const handler = new WorkersCacheApiHandler({
-      cache: noopCache,
       maxTagCacheEntries: 3,
       tagCacheTtlMs: 60_000,
     })
@@ -412,13 +404,9 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
   })
 
   it('enforces maxTagCacheEntries for oversized single batches and never evicts active markers for empty lookups', async () => {
-    const noopCache = {
-      match: jest.fn(async () => undefined),
-      put: jest.fn(async () => undefined),
-      delete: jest.fn(async () => false),
-    }
+    const mockCache = createMockWorkersCache()
     const handler = new WorkersCacheApiHandler({
-      cache: noopCache,
+      cache: mockCache,
       maxTagCacheEntries: 3,
       tagCacheTtlMs: 60_000,
     })
@@ -744,5 +732,72 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
 
     expect(await warmReader.get('warm-epoch-entry')).toBeNull()
     expect(await explicitTtlWarmReader.get('warm-epoch-entry')).toBeNull()
+  })
+
+  it('never serves unanchored L1-only entries across two handlers sharing a no-op Cache API', async () => {
+    const noopCache = {
+      match: jest.fn(async () => undefined),
+      put: jest.fn(async () => undefined),
+      delete: jest.fn(async () => false),
+    }
+    const handlerA = new WorkersCacheApiHandler({ cache: noopCache })
+    const handlerB = new WorkersCacheApiHandler({ cache: noopCache })
+    const now = Date.now()
+
+    // Handler A attempts to cache an entry against a no-op Cache API (e.g. workers.dev).
+    await handlerA.set(
+      'noop-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'secret-noop', url: 'noop-entry' }, revalidate: 3600 },
+      { tags: ['shared-prompt:1'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    expect(handlerA._memoryStore.size).toBe(0)
+    expect(await handlerA.get('noop-entry')).toBeNull()
+
+    // Handler B invalidates the tag; no epoch exists and no handler can retain L1-only entries.
+    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 0 })).resolves.toBeUndefined()
+    expect(await handlerA.get('noop-entry')).toBeNull()
+    expect(await handlerA.get('noop-entry', { softTags: ['shared-prompt:1'] })).toBeNull()
+
+    // Stale-mode invalidation against a no-op Cache API also leaves nothing servable.
+    await expect(handlerB.revalidateTag('shared-prompt:1', { expire: 86400 })).resolves.toBeUndefined()
+    expect(await handlerA.get('noop-entry')).toBeNull()
+
+    // Defense in depth: an unanchored L1 entry (l2Epoch: null) is never served when L2 exists.
+    handlerA._setMemoryEntry('unanchored-entry', {
+      value: { kind: 'FETCH', data: { headers: {}, body: 'stale-l1', url: 'unanchored-entry' }, revalidate: 3600 },
+      tags: ['shared-prompt:1'],
+      lastModified: now - 1000,
+      revalidateAt: now + 3600_000,
+      expireAt: null,
+      l2Epoch: null,
+    })
+    expect(await handlerA.get('unanchored-entry')).toBeNull()
+    expect(handlerA._memoryStore.has('unanchored-entry')).toBe(false)
+  })
+
+  it('fails closed across two handlers if a working L2 Cache API later degrades into a silent no-op', async () => {
+    const mockCache = createMockWorkersCache()
+    let silentNoop = false
+    const degradingCache = {
+      match: jest.fn(async (req) => (silentNoop ? undefined : mockCache.match(req))),
+      put: jest.fn(async (req, res) => (silentNoop ? undefined : mockCache.put(req, res))),
+      delete: jest.fn(async (req) => (silentNoop ? false : mockCache.delete(req))),
+    }
+    const handlerA = new WorkersCacheApiHandler({ cache: degradingCache })
+    const handlerB = new WorkersCacheApiHandler({ cache: degradingCache })
+    const now = Date.now()
+
+    await handlerA.set(
+      'degraded-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'warm-secret', url: 'degraded-entry' }, revalidate: 3600 },
+      { tags: ['shared-prompt:2'], revalidate: 3600, timestamp: now - 1000 }
+    )
+    expect((await handlerA.get('degraded-entry'))?.value?.data?.body).toBe('warm-secret')
+
+    // Cache API begins silently dropping writes and returning misses.
+    silentNoop = true
+    await expect(handlerB.revalidateTag('shared-prompt:2', { expire: 0 })).resolves.toBeUndefined()
+    expect(await handlerA.get('degraded-entry')).toBeNull()
+    expect(handlerA._memoryStore.has('degraded-entry')).toBe(false)
   })
 })
