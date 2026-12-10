@@ -224,6 +224,62 @@ describe('WorkersCacheApiHandler (zero-KV Cloudflare Cache API adapter)', () => 
     expect(await delayedReader.get('fence-preservation-entry')).toBeNull()
   })
 
+  it('preserves the fence when a concurrent stale invalidation resumes after revocation', async () => {
+    const mockCache = createMockWorkersCache()
+    const tag = 'shared-prompt:fence-concurrency'
+    const writer = new WorkersCacheApiHandler({ cache: mockCache })
+    await writer.set(
+      'fence-concurrency-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'before-fence', url: 'fence-concurrency-entry' }, revalidate: 3600 },
+      { tags: [tag], revalidate: 3600 }
+    )
+
+    const tagUrl = writer._tagUrl(tag)
+    let pauseNextTagWrite = true
+    let releaseStaleWrite
+    let staleWriteStarted
+    const staleWriteStartedPromise = new Promise((resolve) => {
+      staleWriteStarted = resolve
+    })
+    const releaseStaleWritePromise = new Promise((resolve) => {
+      releaseStaleWrite = resolve
+    })
+    const raceCache = {
+      match: mockCache.match,
+      put: jest.fn(async (request, response) => {
+        if (pauseNextTagWrite && request.url === tagUrl) {
+          pauseNextTagWrite = false
+          const body = await response.text()
+          staleWriteStarted()
+          await releaseStaleWritePromise
+          return mockCache.put(
+            request,
+            new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+          )
+        }
+        return mockCache.put(request, response)
+      }),
+      delete: mockCache.delete,
+    }
+
+    const staleInvalidation = new WorkersCacheApiHandler({ cache: raceCache }).revalidateTag(tag, { expire: 86400 })
+    await staleWriteStartedPromise
+    await new WorkersCacheApiHandler({ cache: raceCache }).revalidateTag(tag, {
+      expire: 0,
+      revocation: true,
+    })
+    releaseStaleWrite()
+    await staleInvalidation
+
+    const delayedReader = new WorkersCacheApiHandler({ cache: raceCache })
+    await delayedReader.set(
+      'fence-concurrency-entry',
+      { kind: 'FETCH', data: { headers: {}, body: 'delayed-refill', url: 'fence-concurrency-entry' }, revalidate: 3600 },
+      { tags: [tag], revalidate: 3600 }
+    )
+    expect(await delayedReader.get('fence-concurrency-entry')).toBeNull()
+  })
+
   it('rejects a revocation when fence persistence fails even after epoch invalidation succeeds', async () => {
     const mockCache = createMockWorkersCache()
     const tag = 'shared-prompt:fence-write-failure'
