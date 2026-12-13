@@ -312,6 +312,24 @@
     ]
   },
   {
+    "value": "atlara",
+    "label": "Atlara",
+    "description": "Atlara local-first, OpenAI-compatible API: one key for open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini, prepaid credits (https://atlara.ai).",
+    "baseURL": "https://api.atlara.ai/v1",
+    "endpoints": [
+      {
+        "value": "atlara",
+        "label": "Atlara",
+        "url": "https://api.atlara.ai/v1"
+      }
+    ],
+    "models": [
+      { "value": "DeepSeek-V4.1-Flash", "label": "DeepSeek V4.1 Flash" },
+      { "value": "GLM-5.3", "label": "GLM-5.3" },
+      { "value": "claude-haiku-5.5", "label": "Claude Haiku 5.5" }
+    ]
+  },
+  {
     "value": "custom",
     "label": "Custom Provider",
     "description": "Use any OpenAI-compatible API by configuring the endpoint and key manually.",
