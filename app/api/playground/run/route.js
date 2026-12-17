@@ -88,6 +88,7 @@ export async function POST(request) {
       resolvedBaseURL = canonicalBaseURL;
     } else if (!suppliedApiKey) {
       if (normalizedProvider === 'martllm') return badRequest('MartLLM requires your own API key.');
+      if (normalizedProvider === 'hopscotch') return badRequest('Hopscotch requires your own API key.');
       let requested;
       try { requested = validateExternalBaseURL(resolvedBaseURL); } catch (e) { return badRequest(e.message); }
       if (requested !== validateExternalBaseURL(canonicalBaseURL || DEFAULT_BASE_URL)) return badRequest('A custom endpoint requires your own API key.');
