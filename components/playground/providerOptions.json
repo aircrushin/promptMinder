@@ -312,6 +312,23 @@
     ]
   },
   {
+    "value": "hopscotch",
+    "label": "Hopscotch",
+    "description": "Hopscotch OpenAI-compatible LLM router with 500+ models at provider rate-card prices; model ids are provider/model (https://hopscotchlabs.ai).",
+    "baseURL": "https://api.hopscotchlabs.ai/v1",
+    "endpoints": [
+      {
+        "value": "hopscotch",
+        "label": "Hopscotch",
+        "url": "https://api.hopscotchlabs.ai/v1"
+      }
+    ],
+    "models": [
+      { "value": "z-ai/glm-5.3", "label": "GLM-5.3" },
+      { "value": "google-aistudio/gemini-4-neon", "label": "Gemini 4 Neon" }
+    ]
+  },
+  {
     "value": "custom",
     "label": "Custom Provider",
     "description": "Use any OpenAI-compatible API by configuring the endpoint and key manually.",
