@@ -307,8 +307,8 @@
     ],
     "models": [
       { "value": "deepseek/deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash" },
-      { "value": "anthropic/claude-sonnet-4.6", "label": "Claude Sonnet 4.6" },
-      { "value": "google/gemini-2.5-flash", "label": "Gemini 2.5 Flash" }
+      { "value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro" },
+      { "value": "google/gemini-3.7-flash", "label": "Gemini 3.7 Flash" }
     ]
   },
   {
