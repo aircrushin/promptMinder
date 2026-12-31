@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { prompts } from '@/drizzle/schema/index.js';
 import { db } from '@/lib/db.js';
 import { CACHE_TAGS } from '@/lib/cache-utils.js';
+import { withPublicReadCache } from '@/lib/public-read-cache.js';
 import { PREMIUM_COLLECTION } from '@/lib/premium-skills-data.js';
 
 /**
@@ -56,90 +57,86 @@ const getCachedSharedPromptsForSitemap = unstable_cache(
   }
 );
 
-export default async function sitemap() {
-  const now = new Date().toISOString();
+async function getSharedPromptsForSitemap() {
+  return withPublicReadCache({
+    key: 'sitemap-shared-prompts',
+    tags: [CACHE_TAGS.SHARED_PROMPTS],
+    ttlSeconds: SITEMAP_REVALIDATE_SECONDS,
+    staleSeconds: 7 * 24 * 3600,
+    load: () => getCachedSharedPromptsForSitemap(),
+  });
+}
 
+export default async function sitemap() {
   // 静态路由配置 - 带优先级和更新频率
+  // Omit lastModified on static routes so crawlers do not treat every request as a content change.
   const staticRoutes = [
     // 核心页面 - 高优先级
     {
       url: `${BASE_URL}/`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 1.0,
     },
     {
       url: `${BASE_URL}/public`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.9,
     },
     {
       url: `${BASE_URL}/skills`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.9,
     },
     ...PREMIUM_COLLECTION.skills.map((skill) => ({
       url: `${BASE_URL}/skills/premium/${skill.slug}`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
     })),
     {
       url: `${BASE_URL}/settings/mcp/docs`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
     },
     {
       url: `${BASE_URL}/prompts`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.8,
     },
     {
       url: `${BASE_URL}/playground`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
     },
     // 功能页面
     {
       url: `${BASE_URL}/tags`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.6,
     },
     {
       url: `${BASE_URL}/teams`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.6,
     },
     // 法律页面
     {
       url: `${BASE_URL}/privacy`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.4,
     },
     {
       url: `${BASE_URL}/terms`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.4,
     },
     // 认证页面 - 较低优先级
     {
       url: `${BASE_URL}/sign-in`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.3,
     },
     {
       url: `${BASE_URL}/sign-up`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.3,
     },
@@ -149,7 +146,7 @@ export default async function sitemap() {
   const dynamicRoutes = [];
 
   try {
-    const sharedPrompts = await getCachedSharedPromptsForSitemap();
+    const sharedPrompts = await getSharedPromptsForSitemap();
 
     for (const prompt of sharedPrompts) {
       const updatedMs = prompt.updatedAt ? Date.parse(prompt.updatedAt) : Number.NaN;
@@ -159,7 +156,7 @@ export default async function sitemap() {
 
       dynamicRoutes.push({
         url: `${BASE_URL}/share/${prompt.id}`,
-        lastModified: prompt.updatedAt || now,
+        lastModified: prompt.updatedAt || undefined,
         changeFrequency: 'weekly',
         priority: daysSinceUpdate < 7 ? 0.8 : daysSinceUpdate < 30 ? 0.7 : 0.6,
       });
