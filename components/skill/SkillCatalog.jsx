@@ -47,27 +47,37 @@ function SearchParamsSync({ onChange }) {
   return null;
 }
 
-export function SkillCatalog({ skills, pagination, search, sort }) {
+export function SkillCatalog({ skills, pagination, search, sort, catalogUnavailable = false }) {
   const { language } = useLanguage();
   const zh = language === 'zh';
   const [sortValue, setSortValue] = useState(sort);
   const [query, setQuery] = useState({ search, sort, page: pagination.page });
   const [result, setResult] = useState({ skills, pagination });
+  const [unavailable, setUnavailable] = useState(catalogUnavailable);
   const syncQuery = useCallback((nextQuery) => setQuery(nextQuery), []);
 
   useEffect(() => {
     setSortValue(query.sort);
-    if (query.search === search && query.sort === sort && query.page === pagination.page) {
+    if (!catalogUnavailable && query.search === search && query.sort === sort && query.page === pagination.page) {
       setResult({ skills, pagination });
+      setUnavailable(false);
       return;
     }
     const controller = new AbortController();
     fetch(`/api/skills?${buildQuery(query)}`, { signal: controller.signal })
       .then((res) => { if (!res.ok) throw new Error(`Unable to load skills: ${res.status}`); return res.json(); })
-      .then(setResult)
-      .catch((error) => { if (error.name !== 'AbortError') console.error('Error fetching skills:', error); });
+      .then((data) => {
+        setResult(data);
+        setUnavailable(false);
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          console.error('Error fetching skills:', error);
+          if (catalogUnavailable) setUnavailable(true);
+        }
+      });
     return () => controller.abort();
-  }, [pagination, query, search, skills, sort]);
+  }, [catalogUnavailable, pagination, query, search, skills, sort]);
 
   const { skills: currentSkills, pagination: currentPagination } = result;
 
@@ -120,7 +130,12 @@ export function SkillCatalog({ skills, pagination, search, sort }) {
           <span>{zh ? `第 ${currentPagination.page} / ${currentPagination.totalPages} 页` : `Page ${currentPagination.page} of ${currentPagination.totalPages}`}</span>
         </div>
 
-        {currentSkills.length === 0 ? (
+        {unavailable ? (
+          <div className="border-y border-slate-200 py-20 text-center dark:border-border">
+            <p className="font-medium text-slate-900 dark:text-foreground">{zh ? '暂时无法加载 Skills 目录' : 'Skills catalog is temporarily unavailable'}</p>
+            <p className="mt-2 text-sm text-slate-500 dark:text-muted-foreground">{zh ? '请稍后刷新页面再试。' : 'Refresh the page in a moment to try again.'}</p>
+          </div>
+        ) : currentSkills.length === 0 ? (
           <div className="border-y border-slate-200 py-20 text-center dark:border-border">
             <p className="font-medium text-slate-900 dark:text-foreground">{zh ? '还没有可展示的 Skill' : 'No skills to show yet'}</p>
             <p className="mt-2 text-sm text-slate-500 dark:text-muted-foreground">{zh ? '运行同步脚本，或换一个关键词搜索。' : 'Run the sync script or try another search.'}</p>
